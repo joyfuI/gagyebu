@@ -1,0 +1,152 @@
+{% extends "ledger/base.html" %}
+{% load static dates money %}
+{% block tools %}
+{% if calendar %}
+  <button type="button" class="plain" id="calendar-toggle" aria-controls="entry-calendar" aria-expanded="false">달력 보기</button>
+  <script defer src="{% static 'ledger/calendar.js' %}"></script>
+{% endif %}
+{% endblock %}
+{% block content %}
+<script defer src="{% static 'ledger/entry.js' %}"></script>
+<div class="alert" id="account-hint" role="status" hidden>
+  <span></span> <a href="{% url 'accounts_add' book.pk %}">자산 계정 추가</a>
+</div>
+{% if calendar %}
+<div class="write-layout">
+  <section id="entry-calendar" aria-label="월간 거래 달력" data-url="{% url 'entry_calendar' book.pk %}">
+    <div id="calendar-content">{% include "ledger/calendar.html" %}</div>
+    <p role="status" class="hint"></p>
+  </section>
+{% endif %}
+<form id="entry" method="post" class="panel" action="{{ request.get_full_path }}">
+  {% csrf_token %}
+  <input type="hidden" name="version" value="{{ version }}">
+  {{ form.non_field_errors }}
+  {% if template_item %}
+  <div class="grid">
+    {% include "ledger/field.html" with field=form.title %}
+    {% include "ledger/field.html" with field=form.repeat %}
+  </div>
+  <div class="inline" id="repeat-options">
+    <label><span class="field-label">{{ form.weekday.label }}</span>{{ form.weekday }}</label>
+    <label><span class="field-label">{{ form.month.label }}</span>{{ form.month }}</label>
+    <label><span class="field-label">{{ form.day.label }}</span>{{ form.day }}</label>
+    <label><span class="field-label">{{ form.holiday.label }}</span>{{ form.holiday }}</label>
+  </div>
+  {{ form.weekday.errors }}{{ form.month.errors }}{{ form.day.errors }}{{ form.holiday.errors }}
+  {% endif %}
+  <div class="entry-kind">
+    <div class="tab-label" id="kind-label">{{ form.kind.label }}</div>
+    <div class="tabs" role="radiogroup" aria-labelledby="kind-label">
+      {% for radio in form.kind %}<label>{{ radio.tag }}<span>{{ radio.choice_label }}</span></label>{% endfor %}
+    </div>
+    {% if not original and not template_item %}
+      <button type="button" class="outline" id="load-templates" aria-expanded="false" aria-controls="template-picker"
+              data-url="{% url 'template_choices' book.pk %}">템플릿 불러오기</button>
+    {% endif %}
+  </div>{{ form.kind.errors }}
+  {% if not original and not template_item %}
+  <section class="panel template-list" id="template-picker" aria-label="템플릿 불러오기" hidden>
+    <div role="status" class="hint"></div>
+    <div id="current-templates"></div>
+    <details hidden><summary>다른 날짜의 템플릿</summary><div id="other-templates"></div></details>
+  </section>
+  <div id="template-warning" role="status" class="alert" hidden></div>
+  {% endif %}
+  <div class="grid">
+    {% if not template_item %}{% include "ledger/field.html" with field=form.date %}{% endif %}
+    <div data-field="amount"{% if template_item %} class="template-amount"{% endif %}>
+      <label for="{{ form.amount.id_for_label }}">{{ form.amount.label }}</label>
+      <span class="currency">{{ form.amount }}<span>원</span></span>{{ form.amount.errors }}
+      {% if template_item %}<small class="template-help">일반 거래는 금액을 비워 둘 수 있습니다. 분할·할부·할인 또는 이체 추가 금액이 있으면 금액을 입력하세요.</small>{% endif %}
+      <small id="refund-hint" class="helptext" role="status" hidden></small>
+    </div>
+  </div>
+  <div class="grid" id="sides">
+    <div data-side="left"></div>
+    <div data-side="right"></div>
+  </div>
+  <output id="difference" aria-live="polite"></output>
+  {% if linked %}<p class="alert">할부·할인 결제의 환불은 환불일에 별도 음수 지출로 작성하세요.</p>{% endif %}
+  <fieldset id="transfer-cost" hidden disabled>
+    <legend>이체 추가 금액</legend>
+    <div class="grid">
+      {% include "ledger/field.html" with field=form.extra %}
+      {% include "ledger/field.html" with field=form.extra_category %}
+    </div>
+    <output id="debit"></output>
+  </fieldset>
+  <fieldset id="purchase" hidden disabled>
+    <legend>카드 결제</legend>
+    <div class="grid">
+      {% include "ledger/field.html" with field=form.discount %}
+      <output id="net"></output>
+    </div>
+    <div class="grid" id="credit">
+      {% include "ledger/field.html" with field=form.months %}
+      {% include "ledger/field.html" with field=form.rate %}
+      {% if not template_item %}<button type="submit" name="preview" value="1">청구액 미리보기</button>{% endif %}
+      <small>새 할인은 첫 회에 적용합니다. 청구월과 회차별 금액은 카드 대금에서 변경할 수 있습니다.</small>
+    </div>
+  </fieldset>
+  {% if preview or change %}
+  <section id="preview" tabindex="-1" autofocus aria-labelledby="preview-heading">
+    {% if change %}
+      <h2 id="preview-heading">저장 전 청구 내역을 확인하세요</h2>
+      <div class="alert" role="alert">
+        {% for reason in change.reasons %}<div>{{ reason }}</div>{% endfor %}
+        아직 저장되지 않았습니다.
+      </div>
+      <h3>기존 청구 내역</h3>
+      {% for card,rows in change.before.items %}
+        <strong>{{ card }}</strong>
+        {% for m,a,d,f in rows %}
+          <p>{{ forloop.counter }}회 · {{ m|iso_month }} · 원금 {{ a|won }} · 할인 {{ d|won }} · 수수료 {{ f|won }}</p>
+        {% endfor %}
+      {% endfor %}
+      {% if preview %}<h3>변경 후 청구 내역</h3>{% else %}<p>기존 카드의 청구 내역이 없어집니다.</p>{% endif %}
+    {% else %}
+      <h2 id="preview-heading">회차별 예상 청구액</h2>
+    {% endif %}
+    {% for card,rows in preview_groups %}
+      {% if card %}<strong>{{ card }}</strong>{% endif %}
+      {% for m,a,d,f,net in rows %}
+        <div class="line"><div>{{ forloop.counter }}회 · {{ m|iso_month }}<p>원금 {{ a|won }} · 할인 {{ d|won }} · 수수료 {{ f|won }}</p></div><strong>{{ net|won }}</strong></div>
+      {% endfor %}
+    {% endfor %}
+    {% if change %}
+      <label><input type="checkbox" name="confirm_schedule" value="{{ change.token }}" required>
+        <span class="field-label">기존 청구 내역을 위와 같이 변경하는 데 동의합니다.</span></label>
+    {% endif %}
+  </section>
+  {% endif %}
+  {% include "ledger/field.html" with field=form.memo %}
+  <div class="actions">
+    {% if template_item.pk %}<button type="submit" form="delete-template" class="danger" aria-label="{{ template_item.title }} 삭제">삭제</button>{% endif %}
+    {% if cancel_url %}<a href="{{ cancel_url }}">취소</a>
+    {% else %}<button type="reset" class="plain">초기화</button>{% endif %}
+    <button class="primary" id="save">{% if template_item %}템플릿 저장{% else %}저장{% endif %}</button>
+  </div>
+  <noscript>분할 입력과 계정 선택을 위해 자바스크립트를 켜 주세요.</noscript>
+</form>
+{% if calendar %}</div>{% endif %}
+{% if template_item.pk %}
+<form id="delete-template" method="post" action="{% url 'templates_delete' book.pk template_item.pk %}"
+      data-confirm="이 장부에서 공유하는 ‘{{ template_item.title }}’ 템플릿을 삭제할까요?">
+  {% csrf_token %}
+</form>
+{% endif %}
+{{ payload|json_script:"options" }}
+{{ form.category_paths|json_script:"category-paths" }}
+{% if not template_item %}
+<section id="day-entries" data-url="{% url 'day_entries' book.pk %}">
+  {% partialdef day_entries inline %}
+  <div class="bar subsection">
+    <h2 aria-live="polite">{% if day %}{{ day|date_with_weekday }} 거래 내역 ({{ transactions|length|floatformat:"0g" }}건){% else %}거래일을 확인하세요.{% endif %}</h2>
+    <a href="{% url 'history' book.pk %}">전체 내역 보기</a>
+  </div>
+  {% if day %}{% include "ledger/table.html" with empty_message="해당 날짜에 거래가 없습니다." %}{% endif %}
+  {% endpartialdef %}
+</section>
+{% endif %}
+{% endblock %}

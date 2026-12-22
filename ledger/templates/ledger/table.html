@@ -1,0 +1,26 @@
+{% load dates money %}
+<div class="table-wrap">
+<table class="records">
+  <thead><tr><th>날짜</th><th>메모</th><th>분류 · 입금</th><th>결제수단 · 출금</th><th class="numeric">금액</th><th>작업</th></tr></thead>
+  <tbody>
+  {% for entry in transactions %}
+    <tr id="transaction-{{ entry.pk }}">
+      <td class="when">{{ entry.date|iso_date }}</td>
+      <td class="note">{{ entry.memo|linebreaksbr }}</td>
+      {% for side in entry.sides %}<td class="side">{% for p in side %}{% ifchanged p.key %}
+        {% if p.card %}<span data-issuer="{{ p.card.issuer }}" title="{{ p.card.issuer }}">{{ p.label }}</span>{% else %}{{ p.label }}{% endif %}{% if not p.installment and not forloop.last %}, {% endif %}{% endifchanged %}
+      {% endfor %}</td>{% endfor %}
+      <td class="numeric {{ entry.kind }}"><small>{{ entry.get_kind_display }}</small>{{ entry.amount|won }}{% if entry.extra %}<small>추가 {{ entry.extra.amount|won }}</small>{% endif %}</td>
+      <td class="record-links">
+        {% partialdef detail_link inline %}
+          <a href="{% url 'detail' book.pk entry.pk %}{{ detail_query }}" aria-label="거래 상세" title="거래 상세"><svg aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg></a>
+        {% endpartialdef %}
+        {% if editor and entry.is_user_entry %}
+          <a href="{% url 'copy' book.pk entry.pk %}" aria-label="거래 복사" title="거래 복사"><svg aria-hidden="true"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M15 5V3H3v12h2"/></svg></a>
+        {% endif %}
+      </td>
+    </tr>
+  {% empty %}<tr><td class="empty" colspan="6">{{ empty_message|default:"표시할 거래가 없습니다." }}</td></tr>{% endfor %}
+  </tbody>
+</table>
+</div>

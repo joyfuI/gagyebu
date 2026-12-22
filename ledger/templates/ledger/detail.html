@@ -1,0 +1,34 @@
+{% extends "ledger/base.html" %}
+{% load dates money %}
+{% block tools %}<a href="{{ back_url }}">돌아가기</a>{% endblock %}
+{% block content %}
+{% if request.GET %}{% querystring as origin %}{% endif %}
+<section class="panel">
+  <div class="bar"><h2>{{ entry.date|iso_date }} · {{ entry.get_kind_display }}</h2><strong class="{{ entry.kind }}">{{ entry.amount|won }}</strong></div>
+  <p class="memo">{{ entry.memo|default:"메모 없음"|linebreaksbr }}</p>
+  {% for p in entry.lines.all %}
+    <div class="line"><span class="tag">{% if p.amount > 0 %}차변{% else %}대변{% endif %}</span>
+      <span{% if p.card %} data-issuer="{{ p.card.issuer }}" title="{{ p.card.issuer }}"{% endif %}>{{ p.account }}{% if p.card and not p.statement_id %} · {{ p.card }}{% endif %}
+      {% if p.statement_id %}<a href="{% url 'bill' book.pk p.statement_id %}">{{ p.statement.month|iso_month }} 청구서</a>{% endif %}</span>
+      <strong>{{ p.amount|magnitude|won }}</strong></div>
+  {% endfor %}
+  {% for child in adjustments %}<p><a href="{% url 'detail' book.pk child.pk %}{{ origin }}">{% if child.component %}{{ child.component }}회 수수료{% else %}결제 할인{% endif %} {{ child.amount|won }}</a></p>{% endfor %}
+  <p class="hint">작성 {{ entry.author }} · 최종 수정 {{ entry.editor }}</p>
+  {% if editor %}
+  <div class="actions">
+    {% if entry.editable %}
+      <form method="post" action="{% url 'delete_entry' book.pk entry.pk %}" data-confirm="이 거래를 삭제할까요?">{% csrf_token %}<input type="hidden" name="version" value="{{ entry.version }}"><button class="danger">삭제</button></form>
+    {% elif entry.settlement %}
+      {% include "ledger/cancel.html" with entry_size=entry.lines.all|length %}
+    {% elif entry.purchase_id %}<a href="{% url 'detail' book.pk entry.purchase_id %}{{ origin }}">원결제 보기</a>
+    {% elif entry.kind == 'opening' %}<span>기초잔액은 계정 관리에서 수정할 수 있습니다.</span>
+    {% else %}<span class="hint">완납한 거래입니다. {% if entry.kind == "expense" or entry.extra %}지출 분류와 메모만{% else %}메모만{% endif %} 수정할 수 있습니다.</span>
+    {% endif %}
+    {% if entry.is_user_entry %}
+      <a href="{% url 'copy' book.pk entry.pk %}{{ origin }}">복사</a>
+      <a class="primary" href="{% url 'edit' book.pk entry.pk %}{{ origin }}">수정</a>
+    {% endif %}
+  </div>
+  {% endif %}
+</section>
+{% endblock %}

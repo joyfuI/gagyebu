@@ -1,0 +1,38 @@
+{% extends "ledger/shell.html" %}
+{% load static %}
+{% block body %}
+<a href="#main" class="skip">본문으로</a>
+<aside id="sidebar">
+  <a class="brand" href="{% url 'home' %}"><img src="{% static 'ledger/book.svg' %}" width="34" height="34" alt="">가계부</a>
+  {% if book %}
+  <nav aria-label="장부 메뉴">
+    {% if editor %}<a href="{% url 'write' book.pk %}" {% if section == 'write' %}aria-current="page"{% endif %}><svg><path d="M12 5H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7M16 4l4 4M9 11l9-9 4 4-9 9-5 1z"/></svg>거래 작성</a>{% endif %}
+    <a href="{% url 'history' book.pk %}" {% if section == 'history' %}aria-current="page"{% endif %}><svg><path d="M5 3h14v18l-3-2-4 2-4-2-3 2zM9 8h6m-6 5h6"/></svg>거래 내역</a>
+    <a href="{% url 'statements' book.pk %}" {% if section == 'statements' %}aria-current="page"{% endif %}><svg><rect x="2" y="5" width="20" height="14" rx="3"/><path d="M2 10h20M6 15h3"/></svg>카드 대금</a>
+    <a href="{% url 'assets' book.pk %}" {% if section == 'assets' %}aria-current="page"{% endif %}><svg><path d="M3 21h18M5 17v-5h3v5m3 0V3h3v14m3 0V8h3v9"/></svg>자산 현황</a>
+    <p>관리</p>
+    <a href="{% url 'accounts' book.pk %}" {% if section == 'accounts' %}aria-current="page"{% endif %}><svg><path d="M3 7l9-5 9 5v1H3zM6 11v7m6-7v7m6-7v7M3 21h18"/></svg>자산 계정</a>
+    <a href="{% url 'cards' book.pk %}" {% if section == 'cards' %}aria-current="page"{% endif %}><svg><rect x="2" y="8" width="17" height="13" rx="2"/><path d="M6 5V3h15a1 1 0 0 1 1 1v11M6 16h3"/></svg>카드 계정</a>
+    <a href="{% url 'categories' book.pk %}" {% if section == 'categories' %}aria-current="page"{% endif %}><svg><path d="M3 3h9l10 10-9 9L3 12z"/><circle cx="8" cy="8" r="1.5"/></svg>분류 관리</a>
+    {% if editor %}<a href="{% url 'templates' book.pk %}" {% if section == 'templates' %}aria-current="page"{% endif %}><svg><path d="M6 3h12a1 1 0 0 1 1 1v17l-7-5-7 5V4a1 1 0 0 1 1-1zM9 8h6M9 12h4"/></svg>거래 템플릿</a>{% endif %}
+  </nav>
+  {% endif %}
+  {% if user.is_staff %}<a class="admin" href="{% url 'admin:index' %}">Django 관리자 ↗</a>{% endif %}
+</aside>
+<div class="workspace">
+  <header>
+    <button type="button" id="toggle" aria-controls="sidebar" aria-expanded="false" aria-label="메뉴 열기">☰</button>
+    {% if book %}
+    <select id="books" aria-label="장부 전환">{% for m in members %}<option value="{% url 'write' m.book_id %}" {% if m.book_id == book.pk %}selected{% endif %}>{{ m.book.name }}</option>{% endfor %}</select>
+    {% if not editor %}<span class="tag">조회 전용</span>{% endif %}
+    {% endif %}
+    <span class="username">{{ user.get_username }}</span>
+    <form method="post" action="{% url 'logout' %}">{% csrf_token %}<button class="logout">로그아웃</button></form>
+  </header>
+  <main id="main">
+    {% for message in messages %}<div role="{% if message.level == DEFAULT_MESSAGE_LEVELS.ERROR %}alert{% else %}status{% endif %}" class="alert {{ message.tags }}">{{ message }}</div>{% endfor %}
+    <div class="bar"><h1>{{ title }}</h1>{% block tools %}{% endblock %}</div>
+    {% block content %}{% endblock %}
+  </main>
+</div>
+{% endblock %}

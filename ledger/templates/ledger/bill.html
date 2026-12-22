@@ -1,0 +1,43 @@
+{% extends "ledger/base.html" %}
+{% load dates money %}
+{% block tools %}<a href="{% url 'statements' book.pk %}?month={{ row.month|iso_date }}">카드 대금</a>{% endblock %}
+{% block content %}
+<section class="panel">
+  <h2>{{ row.month|iso_month }} 청구서 {% if row.settled_due %}<span class="tag">완납</span>{% endif %}</h2>
+  <p><span data-issuer="{{ row.card.issuer }}">{{ row.card.issuer }}</span> · 연결계좌 {{ row.card.bank }}</p>
+  <p>이용기간 {{ row.start|iso_date }} ~ {{ row.end|iso_date }}</p>
+  <p>결제일 {{ row.scheduled|iso_date }} · 결제 예정일 <strong>{{ row.due|date_with_weekday }}</strong></p>
+  {% if row.credit %}<p>이전 환불에서 차감할 금액 {{ row.credit|won }}</p>{% endif %}
+  {% if row.carried %}<p>다음 달로 이월되는 환불액 {{ row.carried|won }}</p>{% endif %}
+  <div class="summary">
+    <div>청구액<strong>{{ row.charge|won }}</strong></div>
+    <div>납부액<strong>{{ row.paid|won }}</strong></div>
+    <div>미납액<strong>{{ row.outstanding|won }}</strong></div>
+  </div>
+  {% if row.payout %}<p>초과 환불 입금액 {{ row.payout|won }}</p>{% endif %}
+  {% if row.refundable %}<p>통장으로 입금할 수 있는 금액 {{ row.refundable|won }}</p>{% endif %}
+  {% if editor and row.outstanding or editor and row.refundable %}
+  <form method="post" class="inline" action="{% url 'bill' book.pk row.pk %}">
+    {% csrf_token %}<input type="hidden" name="snapshot" value="{{ snapshot }}">{{ form.non_field_errors }}
+    {% for field in form %}{% include "ledger/field.html" %}{% endfor %}
+    {% if row.refundable %}<button class="primary" name="action" value="payout">초과 환불 입금</button>
+    {% else %}<button class="primary">납부 기록</button>{% endif %}
+  </form>
+  {{ form.bank_options|json_script:"bank-options" }}
+  {% else %}{{ form.errors }}{% endif %}
+</section>
+<h2 class="subsection">사용 및 납부 내역</h2>
+<div class="table-wrap bill-lines">{% for line in lines %}{% with entry=line.transaction %}
+  <div class="line item" id="transaction-{{ entry.pk }}-{{ line.installment }}">
+    <div>
+      <div class="memo">{{ entry.memo|linebreaksbr }}</div>
+      <p>{{ entry.date|iso_date }} · {{ entry.get_kind_display }}{% if line.installment %} · {{ line.installment }}회{% endif %}{% if line.manual_month %} · 청구월 변경{% endif %}</p>
+    </div>
+    <strong>{% if line.amount > 0 %}−{% endif %}{{ line.amount|magnitude|won }}</strong>
+    {% querystring source="bill" bill=row.pk installment=line.installment as detail_query %}
+    <span class="record-links">{% include "ledger/table.html#detail_link" %}</span>
+    {% if editor and entry.settlement %}{% include "ledger/cancel.html" with entry_size=line.entry_size %}
+    {% elif editor and not entry.purchase_id %}<a class="outline" href="{% url 'schedule' book.pk row.card_id entry.pk %}{{ detail_query }}">청구 내역</a>{% endif %}
+  </div>
+{% endwith %}{% endfor %}</div>
+{% endblock %}

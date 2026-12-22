@@ -1,0 +1,23 @@
+{% extends "ledger/base.html" %}
+{% load dates money %}
+{% block tools %}
+<form class="inline">
+  {% if show_closed %}<input type="hidden" name="show_closed" value="1">{% endif %}
+  <label><span class="field-label">기준일</span><input type="date" name="date" value="{{ day|iso_date }}" min="{{ min_date|iso_date }}" max="{{ max_date|iso_date }}" required></label><button class="outline">조회</button>
+</form>
+{% endblock %}
+{% block content %}
+<div class="summary">
+  <div>총자산<strong>{{ total|won }}</strong></div>
+  <div>총부채<strong>{{ debt|won }}</strong></div>
+  <div>순자산<strong>{{ net|won }}</strong><small>전월 말 대비 {% if change > 0 %}+{% endif %}{{ change|won }}</small></div>
+</div>
+{% if closed_count or show_closed %}
+<div class="closure-filter">
+  {% if closed_count %}<small>잔액이 0원인 종료 계정 {{ closed_count }}개 · 전월 대비 증감에 포함</small>{% endif %}
+  <a href="?date={{ day|iso_date }}{% if not show_closed %}&amp;show_closed=1{% endif %}">{% if show_closed %}종료 계정 숨기기{% else %}종료 계정 보기{% endif %}</a>
+</div>
+{% endif %}
+{% include "ledger/balances.html" with heading="자산" groups=assets %}
+{% include "ledger/balances.html" with heading="부채" groups=debts %}
+{% endblock %}

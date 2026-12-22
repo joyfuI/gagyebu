@@ -1,0 +1,6 @@
+<form method="post" action="{% url 'cancel' book.pk entry.pk %}"
+      data-confirm="{% if entry.kind == 'payout' %}초과 환불 입금을 취소할까요?{% elif entry_size > 2 %}이 거래에 포함된 모든 카드의 납부 기록을 함께 취소할까요?{% else %}납부 기록을 취소하고 청구액을 다시 계산할까요?{% endif %}">
+  {% csrf_token %}
+  <input type="hidden" name="version" value="{{ entry.version }}">
+  <button class="danger">{% if entry.kind == 'payout' %}입금 취소{% elif entry_size > 2 %}일괄 납부 전체 취소{% else %}납부 취소{% endif %}</button>
+</form>

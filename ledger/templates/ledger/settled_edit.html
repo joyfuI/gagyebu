@@ -1,0 +1,37 @@
+{% extends "ledger/base.html" %}
+{% load static dates money %}
+{% block content %}
+<script defer src="{% static 'ledger/entry.js' %}"></script>
+<form id="entry" method="post" class="panel">
+  {% csrf_token %}
+  <input type="hidden" name="version" value="{{ version }}">
+  <div class="alert">완납한 거래입니다. {% if form.categories %}지출 분류와 메모만{% else %}메모만{% endif %} 수정할 수 있습니다.</div>
+  {{ form.non_field_errors }}
+  <div class="grid">
+    <div><small>거래일 · 유형</small><strong>{{ entry.date|iso_date }} · {{ entry.get_kind_display }}</strong></div>
+    <div><small>금액</small><strong class="{{ entry.kind }}">{{ entry.amount|won }}</strong></div>
+    <div class="stack">
+      {% if entry.kind == "transfer" %}<div><small>입금 계정</small>{{ entry.sides.0.0.label }}</div>{% endif %}
+      {% for field in form.categories.values %}{% include "ledger/field.html" %}{% endfor %}
+    </div>
+    <div>
+      <small>{% if entry.kind == "transfer" %}출금 계정{% else %}결제수단{% endif %}</small>
+      {% with payments=entry.sides.1 %}
+        {% for p in payments %}{% ifchanged p.key %}
+          <div{% if p.card %} data-issuer="{{ p.card.issuer }}"{% endif %}>{{ p.label }}
+            {% if p.installment %}{% if payments|length > 1 %} · {{ payments|length }}개월 할부{% endif %}
+            {% elif payments|length > 1 or entry.extra %} · {{ p.amount|magnitude|won }}{% endif %}
+          </div>
+        {% endifchanged %}{% endfor %}
+      {% endwith %}
+      {% if discount %}<small class="helptext">분류를 바꾸면 카드 할인 {{ discount|magnitude|won }}도 같은 분류로 이동합니다.</small>{% endif %}
+    </div>
+  </div>
+  {% include "ledger/field.html" with field=form.memo %}
+  <div class="actions">
+    <a href="{{ cancel_url }}">취소</a>
+    <button class="primary" id="save">저장</button>
+  </div>
+</form>
+{{ form.category_paths|json_script:"category-paths" }}
+{% endblock %}

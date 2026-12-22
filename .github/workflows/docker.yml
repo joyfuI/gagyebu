@@ -1,0 +1,103 @@
+name: Publish Docker image
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ghcr-latest-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    if: github.ref == 'refs/heads/main' && !github.event.deleted
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: '0.13.13'
+          python-version: '3.15'
+      - name: Django 검사 및 테스트
+        run: |
+          uv sync --locked
+          uv run --locked manage.py check
+          uv run --locked manage.py makemigrations --check --dry-run
+          uv run --locked manage.py test
+
+  publish:
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: GHCR 이미지 경로 설정
+        run: echo "GAGYEBU_IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV"
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+        with:
+          platforms: arm64
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: 게시 전 Compose 기동 검사
+        env:
+          DJANGO_ALLOWED_HOSTS: localhost
+          ADMIN_IPS: 192.0.2.1
+          COMPOSE_PROJECT_NAME: gagyebu-ci
+        run: |
+          DJANGO_SECRET_KEY=$(openssl rand -hex 48)
+          export DJANGO_SECRET_KEY
+          docker compose config --quiet
+          docker buildx build --load --tag "$GAGYEBU_IMAGE:latest" .
+          docker compose pull caddy
+          trap 'docker compose logs --tail=60' ERR
+          docker compose up -d --pull never --wait --wait-timeout 120
+          docker compose exec -T web python manage.py check --deploy
+          check_status() {
+            local status
+            status=$(curl -ksS --retry 5 --retry-all-errors --max-time 10 \
+              -o /dev/null -w '%{http_code}' "https://localhost$1")
+            test "$status" = "$2"
+          }
+          check_status /login/ 200
+          check_status /static/ledger/app.css 200
+          check_status /static/ledger/app.js 200
+          check_status /static/ledger/entry.js 200
+          check_status /static/ledger/schedule.js 200
+          check_status /admin/ 403
+          docker compose exec -T web sh -ec 'test -s backups/ledger-????-??-??.sqlite3'
+          docker compose exec -T web python manage.py shell -c \
+            'from django.contrib.auth import get_user_model; get_user_model().objects.create_user("ci-volume-check")'
+          snapshot=$(docker compose exec -T web python -m config.backup)
+          before=$(docker compose exec -T web stat -c '%i %y' "$snapshot")
+          docker compose up -d --pull never --force-recreate --wait --wait-timeout 120 web
+          test "$before" = "$(docker compose exec -T web stat -c '%i %y' "$snapshot")"
+          docker compose exec -T web python manage.py shell -c \
+            'from django.contrib.auth import get_user_model; get_user_model().objects.get(username="ci-volume-check")'
+          docker compose down
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: GHCR에 latest 게시
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ env.GAGYEBU_IMAGE }}:latest
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}

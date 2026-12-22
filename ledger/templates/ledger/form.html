@@ -1,0 +1,32 @@
+{% extends "ledger/base.html" %}
+{% block content %}
+<section class="panel narrow">
+<form method="post" class="stack" id="{{ section }}">
+  {% csrf_token %}
+  {{ form.non_field_errors }}
+  {% for field in form %}
+    {% if field.name == "bank" and form.bank_options.sources %}
+    <div id="copy-settings" hidden>
+      <div class="inline">
+        <label><span class="field-label">같은 카드사의 신용카드</span><select></select></label>
+        <button type="button" class="outline">설정 가져오기</button>
+      </div>
+      <small role="status">연결계좌, 결제일, 마감일을 가져올 수 있습니다.</small>
+    </div>
+    {% endif %}
+    <div data-field="{{ field.name }}">{{ field.as_field_group }}</div>
+  {% endfor %}
+  <div class="actions">
+    <a href="{{ cancel_url }}">취소</a>
+    <button class="primary">저장</button>
+  </div>
+</form>
+{% if form.bank_options %}{{ form.bank_options|json_script:"bank-options" }}{% endif %}
+{% if pk %}
+<form class="delete" method="post" action="{% url section|add:'_delete' book.pk pk %}{% if archived %}?archived=1{% endif %}"
+      {% if not form.direct_count %}data-confirm="이 항목을 삭제할까요?{% if section != 'categories' %} 거래에 사용한 항목은 삭제되지 않습니다.{% endif %}"{% endif %}>
+  {% csrf_token %}<button class="danger">삭제</button>
+</form>
+{% endif %}
+</section>
+{% endblock %}

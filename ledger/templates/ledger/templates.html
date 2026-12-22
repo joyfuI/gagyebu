@@ -1,0 +1,50 @@
+{% extends "ledger/manage.html" %}
+{% load money %}
+{% block add_action %}<a class="primary" href="{% url 'templates_add' book.pk %}?kind={{ kind }}">템플릿 추가</a>{% endblock %}
+{% block management_list %}
+<div class="tabs" role="navigation" aria-label="템플릿 거래 유형">
+  {% for key, label, count in tabs %}
+    <a href="{% querystring kind=key %}" {% if kind == key %}aria-current="page"{% endif %}>{{ label }} ({{ count }})</a>
+  {% endfor %}
+</div>
+{% if items %}
+<div class="table-wrap">
+<table class="management templates" aria-label="{{ kind_label }} 템플릿 목록">
+  <thead><tr>
+    <th scope="col">템플릿 이름</th>
+    {% for label in side_labels %}<th scope="col">{{ label }}</th>{% endfor %}
+    <th scope="col" class="numeric">금액</th>
+    <th scope="col" class="manage-links">관리</th>
+  </tr></thead>
+  <tbody>
+  {% for item in items %}
+    <tr>
+      <th scope="row">
+        {{ item.title }}
+        <small>{{ item.timing }}</small>
+      </th>
+      {% for label, parts in item.sides %}
+      <td class="template-side">
+        <span class="mobile-label">{{ label }}</span>
+        <div>
+          {% for part in parts %}
+            <div{% if part.issuer %} data-issuer="{{ part.issuer }}" title="{{ part.issuer }}"{% endif %}>{{ part.label }}</div>
+          {% empty %}다시 선택{% endfor %}
+        </div>
+      </td>
+      {% endfor %}
+      <td class="numeric {{ item.kind }}">
+        {% if item.amount == None %}금액 미지정{% else %}{{ item.amount|won }}{% endif %}
+      </td>
+      <td class="manage-links">
+        <a href="{% url 'templates_edit' book.pk item.pk %}" aria-label="{{ item.title }} 수정">수정</a>
+      </td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% else %}
+<div class="panel empty">등록된 {{ kind_label }} 템플릿이 없습니다.<br>자주 쓰는 거래를 추가하면 거래 작성에서 불러올 수 있습니다.</div>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,42 @@
+{% extends "ledger/base.html" %}
+{% load dates money %}
+{% block tools %}{% include "ledger/month.html" %}{% endblock %}
+{% block content %}
+<div class="summary">
+  <div>청구액<strong>{{ charge|won }}</strong></div>
+  <div>납부액<strong>{{ paid|won }}</strong></div>
+  <div>미납액<strong>{{ outstanding|won }}</strong></div>
+</div>
+<h2 class="subsection">카드사별 청구서</h2>
+{% for group in issuers %}
+<section class="table-wrap issuer-bills">
+  <div class="line item">
+    <div><h3 data-issuer="{{ group.issuer }}">{{ group.issuer }}</h3>
+      <p>청구 {{ group.charge|won }} · 납부 {{ group.paid|won }}</p>
+    </div>
+    <strong>미납 {{ group.outstanding|won }}</strong>
+  </div>
+  {% for batch in group.batches %}
+    <div class="schedule">
+      <span>결제 예정일 {{ batch.due|date_with_weekday }}</span>
+      <span>연결계좌 {{ batch.bank }}</span>
+    </div>
+    {% for r in batch.rows %}{% include "ledger/statement_row.html" with grouped=True %}{% endfor %}
+    {% if editor and batch.version %}
+    <form method="post" class="inline batch-payment" action="?month={{ month|iso_date }}"
+          data-confirm="{{ group.issuer }} {{ batch.unpaid|length }}건의 미납액 {{ batch.amount|won }}을 {{ batch.bank }}에서 일괄 납부한 것으로 기록할까요?">
+      {% csrf_token %}
+      <input type="hidden" name="version" value="{{ batch.version }}">
+      <div><strong>미납 {{ batch.unpaid|length }}건 · {{ batch.amount|won }}</strong>
+        <small>{{ batch.bank }}에서 한 건의 이체로 기록합니다.</small>
+      </div>
+      <label><span class="field-label">실제 납부일</span><input type="date" name="date" value="{{ batch.due|iso_date }}" min="{{ min_date|iso_date }}" max="{{ max_date|iso_date }}" required></label>
+      <button class="primary">일괄 납부</button>
+    </form>
+    {% endif %}
+  {% endfor %}
+</section>
+{% empty %}<p class="empty table-wrap">이번 달에 청구된 카드 내역이 없습니다.</p>{% endfor %}
+{% if other %}<h2 class="subsection">다른 달의 미납 내역</h2>
+<div class="table-wrap">{% for r in other %}{% include "ledger/statement_row.html" %}{% endfor %}</div>{% endif %}
+{% endblock %}

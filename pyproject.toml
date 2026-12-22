@@ -1,0 +1,12 @@
+[project]
+name = "gagyebu"
+version = "0.1.0"
+description = "복식부기 가계부"
+readme = "README.md"
+requires-python = ">=3.15"
+dependencies = [
+    "django>=6.1.4",
+    "django-axes>=9.1,<10",
+    "holidays>=0.110",
+    "uvicorn>=0.56.0",
+]

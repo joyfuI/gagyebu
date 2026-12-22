@@ -1,0 +1,9 @@
+{% extends "ledger/base.html" %}
+{% block content %}
+<section class="panel empty">
+<h1>참여 중인 장부가 없습니다</h1>
+{% if user.is_staff %}<p>장부를 만들고 참여자에 본인 계정을 추가하세요.</p>
+<a class="primary" href="{% url 'admin:ledger_book_add' %}">장부 만들기</a>
+{% else %}<p>관리자에게 장부 참여를 요청하세요.</p>{% endif %}
+</section>
+{% endblock %}

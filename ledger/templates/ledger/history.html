@@ -1,0 +1,48 @@
+{% extends "ledger/base.html" %}
+{% load dates money %}
+{% block tools %}
+  {% if until %}<span class="month">{{ until|iso_date }}까지</span>
+  {% elif period == "all" %}<span class="month">전체 기간</span>
+  {% else %}{% include "ledger/month.html" %}{% endif %}
+{% endblock %}
+{% block content %}
+<form class="panel filters" action="{% url 'history' book.pk %}" data-today="{{ today|iso_date }}" data-range-end="{{ form.initial.end|iso_date }}">
+  <div class="tab-label" id="period-label">{{ form.period.label }}</div>
+  <div class="tabs" role="radiogroup" aria-labelledby="period-label">
+    {% for radio in form.period %}<label>{{ radio.tag }}<span>{{ radio.choice_label }}</span></label>{% endfor %}
+  </div>
+  {{ form.non_field_errors }}
+  <div class="inline">
+    <label{% if not month %} hidden{% endif %}><span class="field-label">{{ form.start.label }}</span>{{ form.start }}{{ form.start.errors }}</label>
+    <label{% if period == "all" %} hidden{% endif %}><span class="field-label">{{ form.end.label }}</span>{{ form.end }}{{ form.end.errors }}</label>
+    {% include "ledger/field.html" with field=form.kind %}
+    {% include "ledger/field.html" with field=form.memo %}
+    <button class="primary">조회</button>
+    <a href="{% url 'history' book.pk %}">초기화</a>
+  </div>
+  <details {% if form.account.value or form.category.value or form.issuer.value or form.card.value or form.minimum.value or form.maximum.value or form.errors %}open{% endif %}>
+    <summary>상세 필터</summary>
+    <div class="inline">
+      {% for field in form %}
+        {% if field.name != 'period' and field.name != 'start' and field.name != 'end' and field.name != 'kind' and field.name != 'memo' %}
+          {% include "ledger/field.html" %}
+        {% endif %}
+      {% endfor %}
+    </div>
+  </details>
+</form>
+{{ form.category_paths|json_script:"category-paths" }}
+<div class="summary">
+  <div>수입<strong class="income">{{ income|won }}</strong></div>
+  <div>지출<strong class="expense">{{ expense|won }}</strong></div>
+  <div>이체<strong>{{ transfer|won }}</strong></div>
+</div>
+<p class="hint history-count">총 {{ transactions.paginator.count|floatformat:"0g" }}건</p>
+{% querystring source="history" month=month|iso_date|default:None as detail_query %}
+{% include "ledger/table.html" %}
+{% if transactions.has_other_pages %}<div class="pages">
+  {% if transactions.has_previous %}<a href="{% querystring page=transactions.previous_page_number %}">이전</a>{% endif %}
+  {{ transactions.number }} / {{ transactions.paginator.num_pages }}
+  {% if transactions.has_next %}<a href="{% querystring page=transactions.next_page_number %}">다음</a>{% endif %}
+</div>{% endif %}
+{% endblock %}

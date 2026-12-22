@@ -1,0 +1,27 @@
+{% load money %}
+<div class="order-row">
+  <input type="hidden" name="order{% if suffix %}-{{ suffix }}{% endif %}" value="{{ item.pk }}">
+  {% if count > 1 %}
+    <span class="grip" aria-hidden="true">
+      <svg><path d="M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01"/></svg>
+    </span>
+  {% endif %}
+  <div class="order-label">
+    <strong>{{ item.name }}</strong>
+    {% if item.status == '시작 예정' %}<span class="tag upcoming">시작 예정</span>{% endif %}
+    {% if section == 'cards' %}
+      <small>{{ item.get_kind_display }} · <span data-issuer="{{ item.issuer }}">{{ item.issuer }}</span></small>
+    {% elif section == 'templates' %}
+      <small>{{ item.timing }} · {% if item.amount == None %}금액 미지정{% else %}{{ item.amount|won }}{% endif %}</small>
+    {% endif %}
+  </div>
+  {% if item.subcategories %}
+    <button type="button" class="plain" aria-expanded="false" aria-controls="children-{{ item.pk }}">
+      소분류 {{ item.subcategories|length }}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+    </button>
+  {% endif %}
+  {% if count > 1 %}
+    <button type="button" data-move="-1" aria-label="{{ item.name }} 위로"><svg aria-hidden="true"><path d="m6 15 6-6 6 6"/></svg></button>
+    <button type="button" data-move="1" aria-label="{{ item.name }} 아래로"><svg aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+  {% endif %}
+</div>

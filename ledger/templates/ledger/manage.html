@@ -1,0 +1,179 @@
+{% extends "ledger/base.html" %}
+{% load static dates money %}
+{% partialdef category %}
+  {% if editor and category.archived == archived %}<a class="category-name" href="{% url 'categories_edit' book.pk category.pk %}{% if archived %}?archived=1{% endif %}">{{ category.name }}</a>{% else %}{{ category.name }}{% endif %}
+  <span class="transaction-count">
+    {% if category.transaction_count %}
+      <a href="{% url 'history' book.pk %}?category={{ category.pk }}&amp;period=all"
+         aria-label="{{ category }} 거래 {{ category.transaction_count|floatformat:'0g' }}건 전체 보기">({{ category.transaction_count|floatformat:"0g" }}건)</a>
+    {% else %}(0건){% endif %}
+  </span>
+{% endpartialdef %}
+{% block tools %}
+{% if archived %}
+  <a class="list-switch" href="{{ switch_url }}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12H4m7-7-7 7 7 7"/></svg>목록으로 돌아가기</a>
+{% elif editor %}
+  <div class="manage-actions" id="manage-actions">
+    {% if order_version %}
+      <button class="outline" id="order-start" type="button" aria-controls="order-form" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 20V4m-4 4 4-4 4 4m6-4v16m-4-4 4 4 4-4"/></svg>정렬
+      </button>
+    {% endif %}
+    {% block add_action %}<a class="primary" href="{% url section|add:'_add' book.pk %}{% if section == 'categories' %}?kind={{ kind }}{% endif %}">+ {% if section == 'categories' %}분류{% else %}{{ title }}{% endif %} 추가</a>{% endblock %}
+  </div>
+  {% if order_version %}
+    <div class="manage-actions" id="order-actions" hidden>
+      {% if section == 'templates' %}<button class="outline" id="order-alphabetical" type="button">가나다순 정렬</button>{% endif %}
+      <button class="outline" id="order-cancel" type="button">취소</button>
+      <button class="primary" form="order-form" disabled>순서 저장</button>
+    </div>
+  {% endif %}
+{% endif %}
+{% endblock %}
+{% block content %}
+<div id="manage-list">
+{% block management_list %}
+{% if section == 'categories' %}
+<div class="category-tools">
+  <div class="tabs">
+    <a href="{% querystring kind='expense' %}" {% if kind == 'expense' %}aria-current="page"{% endif %}>지출</a>
+    <a href="{% querystring kind='income' %}" {% if kind == 'income' %}aria-current="page"{% endif %}>수입</a>
+  </div>
+  {% if archived_count and not archived %}
+    <a class="list-switch" href="{{ switch_url }}">사용 중지 분류 보기 ({{ archived_count }})<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></a>
+  {% endif %}
+</div>
+{% else %}
+<div class="bar account-tools">
+  <small>{% if archived %}종료 {% endif %}계정 <strong>{{ items|length }}</strong>개</small>
+  {% if archived_count and not archived %}
+    <a class="list-switch" href="{{ switch_url }}">종료 계정 보기 ({{ archived_count }})<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></a>
+  {% endif %}
+</div>
+{% endif %}
+<div class="table-wrap">
+{% if items %}
+<table class="management {{ section }}" aria-label="{{ title }}">
+  <thead><tr>
+  {% if section == 'accounts' %}
+    <th scope="col">계정명</th>
+    {% if archived %}<th scope="col">종류</th>{% endif %}
+    <th scope="col" class="numeric">초기 잔액</th>
+    <th scope="col">시작일</th>
+    <th scope="col">종료일</th>
+  {% elif section == 'cards' %}
+    <th scope="col">카드명</th>
+    <th scope="col">종류</th>
+    <th scope="col">카드사</th>
+    <th scope="col">연결계좌</th>
+    <th scope="col" class="numeric">결제일</th>
+    <th scope="col" class="numeric">마감일</th>
+  {% else %}
+    <th scope="col">대분류</th>
+    <th scope="col">소분류</th>
+  {% endif %}
+    {% if section != 'categories' %}<th scope="col" class="transaction-count">거래 건수</th>{% endif %}
+    {% if show_actions %}<th scope="col" class="manage-links">관리</th>{% endif %}
+  </tr></thead>
+  {% for group in lists %}
+  <tbody>
+  {% if group.kind %}
+    <tr class="account-group">
+      <th scope="rowgroup" colspan="{% if show_actions %}6{% else %}5{% endif %}">
+        <div class="bar">{{ group.name }} ({{ group.items|length }})<small>{{ group.types|join:" · " }}</small></div>
+      </th>
+    </tr>
+  {% endif %}
+  {% for item in group.items %}
+  <tr>
+    <th scope="row">
+      {% if section == 'categories' %}{% with category=item %}{% partial category %}{% endwith %}{% else %}{{ item.name }}{% endif %}
+      {% if item.status == '시작 예정' %}<span class="tag upcoming">시작 예정</span>{% endif %}
+      {% if section != 'categories' and item.memo %}<small>{{ item.memo|linebreaksbr }}</small>{% endif %}
+      {% if section == 'cards' %}
+        <small class="period">
+          {% if item.started %}<span>시작 {{ item.started|iso_date }}</span>{% endif %}
+          {% if item.closed %}<span>종료 {{ item.closed|iso_date }}</span>{% endif %}
+        </small>
+      {% endif %}
+    </th>
+  {% if section == 'categories' %}
+    <td class="subcategories"><div class="children">
+      {% for category in item.subcategories %}
+        <span class="tag">{% partial category %}</span>
+      {% empty %}<span class="missing">—</span>{% endfor %}
+    </div></td>
+  {% else %}
+    {% if not group.kind %}<td class="kind">{{ item.get_kind_display }}</td>{% endif %}
+    {% if section == 'accounts' %}
+      <td class="numeric">{{ item.initial_amount|won }}</td>
+      <td class="when">{% if item.started %}<span class="mobile-label">시작 </span>{{ item.started|iso_date }}{% else %}<span class="missing">—</span>{% endif %}</td>
+      <td class="when">{% if item.closed %}<span class="mobile-label">종료 </span>{{ item.closed|iso_date }}{% else %}<span class="missing">—</span>{% endif %}</td>
+    {% else %}
+      <td><span data-issuer="{{ item.issuer }}">{{ item.issuer }}</span></td>
+      <td><span class="mobile-label">연결 </span>{{ item.bank.name }}</td>
+      <td class="numeric">{% if item.due_day %}<span class="mobile-label">결제 </span>{{ item.due_day }}일{% else %}<span class="missing">—</span>{% endif %}</td>
+      <td class="numeric">{% if item.closing_day %}<span class="mobile-label">마감 </span>{{ item.closing_day }}일{% else %}<span class="missing">—</span>{% endif %}</td>
+    {% endif %}
+    {% if item.transaction_count %}
+      <td class="transaction-count">
+        <a href="{% url 'history' book.pk %}?{% if section == 'cards' %}card{% else %}account{% endif %}={{ item.pk }}&amp;period=all"
+           aria-label="{{ item.name }} 거래 {{ item.transaction_count|floatformat:'0g' }}건 전체 보기"><span class="mobile-label">거래 </span>{{ item.transaction_count|floatformat:"0g" }}건</a>
+      </td>
+    {% else %}
+      <td class="transaction-count missing"><span class="mobile-label">거래 </span>0건</td>
+    {% endif %}
+  {% endif %}
+  {% if show_actions %}
+    <td class="manage-links">
+      {% if section == 'categories' %}
+        <a href="{% url 'categories_add' book.pk %}?kind={{ kind }}&parent={{ item.pk }}" aria-label="{{ item.name }} 소분류 추가">+ 소분류</a>
+      {% else %}
+        <a href="{% url section|add:'_edit' book.pk item.pk %}{% if archived %}?archived=1{% endif %}" aria-label="{{ item.name }} 수정">수정</a>
+      {% endif %}
+    </td>
+  {% endif %}
+  </tr>
+  {% endfor %}
+  </tbody>
+  {% endfor %}
+</table>
+{% elif archived %}
+  <p class="empty">{% if section == 'categories' %}사용 중지한 분류가 없습니다.{% else %}종료된 계정이 없습니다.{% endif %}</p>
+{% elif archived_count %}
+  <p class="empty">{% if section == 'categories' %}사용 중인 분류가 없습니다.{% else %}사용 중이거나 시작 예정인 계정이 없습니다.{% endif %}</p>
+{% else %}<p class="empty">등록된 항목이 없습니다.</p>{% endif %}
+</div>
+{% endblock %}
+</div>
+{% if order_version %}
+<form method="post" id="order-form" hidden>
+  {% csrf_token %}
+  <input type="hidden" name="version" value="{{ order_version }}">
+  <p class="hint" id="order-hint">
+    {% if section == 'categories' %}<strong>{% if kind == 'income' %}수입{% else %}지출{% endif %} 분류</strong>{% endif %}
+    {% if section == 'templates' %}<strong>{{ kind_label }} 템플릿</strong>{% endif %}
+    손잡이를 끌거나 화살표로 {% if section == 'accounts' %}같은 종류 안에서 {% endif %}순서를 바꾸세요.
+  </p>
+  <span role="status" class="order-status"></span>
+  {% for group in lists %}
+  {% if group.kind %}<h2 class="order-kind">{{ group.name }} ({{ group.items|length }})</h2>{% endif %}
+  <ol class="order-list" aria-label="{{ group.name|default:title }} 순서">
+    {% for item in group.items %}
+      <li>
+        {% include "ledger/order_row.html" with suffix=group.kind count=group.items|length %}
+        {% if item.subcategories %}
+          <ol class="order-list" id="children-{{ item.pk }}" aria-label="{{ item.name }} 소분류 순서" hidden>
+            {% for child in item.subcategories %}
+              <li>{% include "ledger/order_row.html" with item=child suffix=item.pk count=item.subcategories|length %}</li>
+            {% endfor %}
+          </ol>
+        {% endif %}
+      </li>
+    {% endfor %}
+  </ol>
+  {% endfor %}
+</form>
+<script defer src="{% static 'ledger/order.js' %}"></script>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,13 @@
+**
+!pyproject.toml
+!uv.lock
+!manage.py
+!start.sh
+!config/*.py
+!ledger/**/*.py
+!ledger/templates/**/*.html
+!ledger/static/**/*.css
+!ledger/static/**/*.js
+!ledger/static/**/*.svg
+config/tests.py
+ledger/tests/

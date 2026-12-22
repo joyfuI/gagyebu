@@ -1,0 +1,15 @@
+{% load static %}
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ title|default:"로그인" }} · 가계부</title>
+  <link rel="icon" href="{% static 'ledger/book.svg' %}">
+  <link rel="stylesheet" href="{% static 'ledger/app.css' %}">
+  <script defer src="{% static 'ledger/app.js' %}"></script>
+</head>
+<body>
+{% block body %}{% endblock %}
+</body>
+</html>

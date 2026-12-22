@@ -1,0 +1,33 @@
+{% extends "ledger/base.html" %}
+{% load static dates money %}
+{% block content %}
+<script defer src="{% static 'ledger/schedule.js' %}"></script>
+<form method="post" class="stack" id="schedule">
+  {% csrf_token %}<input type="hidden" name="version" value="{{ version }}">
+  <div class="panel">
+    <h2>{{ card }} · {{ entry.date|iso_date }}</h2>
+    <p>{{ entry.memo|default:entry.get_kind_display|linebreaksbr }} · {{ entry.amount|won }}</p>
+    <p>청구월을 바꿔도 거래일은 유지됩니다. 정산한 회차는 납부나 입금 취소 후 변경하세요.</p>
+    {% if forms|length > 1 %}<output id="balance" aria-live="polite"></output>{% endif %}
+    {% if error %}<div class="alert error" role="alert">{{ error }}</div>{% endif %}
+  </div>
+  {% for form in forms %}
+  <section class="panel" data-sign="{{ form.sign }}" data-month="{{ form.initial.month|iso_month }}"
+           data-amount="{{ form.initial.amount|stringformat:'d' }}" data-discount="{{ form.initial.discount|stringformat:'d' }}" data-fee="{{ form.initial.fee|stringformat:'d' }}">
+    <div class="bar">
+      <h2>{{ forloop.counter }}회 · {{ form.line.statement.month|iso_month }}{% if form.line.manual_month %} (변경됨){% endif %}</h2>
+      {% if not form.line.statement.settled_due %}<button type="button" class="plain" data-default="{{ form.default|iso_month }}">기본 {{ form.default|iso_month }} 복원</button>{% endif %}
+    </div>
+    <div class="grid">
+      {% for field in form %}{% include "ledger/field.html" %}{% endfor %}
+    </div>
+    <input type="hidden" name="{{ form.prefix }}-restore" value="1"{% if not form.restore %} disabled{% endif %}>
+    <output aria-live="polite"></output>
+    {% if not forloop.last and not form.line.statement.settled_due %}
+      <button type="button" class="plain" data-follow>이후 미납 회차도 같은 개월 수만큼 이동</button>
+    {% endif %}
+  </section>
+  {% endfor %}
+  <div class="actions"><a href="{{ cancel_url }}">취소</a><button class="primary">변경 저장</button></div>
+</form>
+{% endblock %}

@@ -1,0 +1,42 @@
+{% load dates money %}
+<div class="bar calendar-bar">
+  <div class="month">
+    <button type="button" aria-label="이전 달" data-month="{{ calendar.prev|iso_date }}" {% if calendar.prev < min_date %}disabled{% endif %}>‹</button>
+    <strong data-month-start="{{ calendar.month|iso_date }}">{{ calendar.month|iso_month }}</strong>
+    <button type="button" aria-label="다음 달" data-month="{{ calendar.next|iso_date }}" {% if calendar.next > max_date %}disabled{% endif %}>›</button>
+    <button type="button" data-today="{{ calendar.today|iso_date }}">오늘</button>
+  </div>
+  <div class="calendar-legend" role="group" aria-label="{{ calendar.month|iso_month }} 월 합계">
+    {% for kind,label,value in calendar.totals %}
+      <div class="{{ kind }}">
+        <span>{{ label }}</span>
+        <strong>{% for group in value|won_groups %}{% if not forloop.first %},<wbr>{% endif %}{{ group }}{% endfor %}</strong>
+      </div>
+    {% endfor %}
+  </div>
+</div>
+<div class="calendar-week" aria-hidden="true">
+  {% for name in "일월화수목금토" %}<span>{{ name }}</span>{% endfor %}
+</div>
+<div class="calendar-days">
+  {% for date, amounts, holiday in calendar.days %}
+    {% if date %}
+      <button type="button" data-date="{{ date|iso_date }}" data-weekday="{{ date.weekday }}" aria-pressed="{% if date == day %}true{% else %}false{% endif %}"
+              {% if date == calendar.today %}aria-current="date"{% endif %}
+              {% if holiday %}class="holiday" title="{{ holiday }}"{% endif %}
+              aria-label="{{ date|date_with_weekday }}{% if holiday %} {{ holiday }}{% endif %}{% for kind,label,value in amounts %} {{ label }} {% if value == None %}없음{% else %}{{ value|won }}{% endif %}{% empty %} 거래 없음{% endfor %}">
+        <b>{{ date.day }}</b>
+        {% for kind,label,value in amounts %}
+          <span class="{{ kind }}{% if value and value|magnitude >= 100000000 %} large{% endif %}">
+            {% if value != None %}<span class="full">{{ value|won|cut:"원" }}</span><span class="compact">{{ value|compact_won }}</span>{% endif %}
+          </span>
+        {% endfor %}
+      </button>
+      {% if amounts %}
+        <div class="calendar-totals">
+          {% for kind,label,value in amounts %}<span class="{{ kind }}">{{ label }} <strong>{% if value == None %}없음{% else %}{{ value|won }}{% endif %}</strong></span>{% endfor %}
+        </div>
+      {% endif %}
+    {% else %}<span></span>{% endif %}
+  {% endfor %}
+</div>

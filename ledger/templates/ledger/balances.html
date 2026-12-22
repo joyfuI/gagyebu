@@ -1,0 +1,25 @@
+{% load dates money %}
+<h2 class="subsection">{{ heading }}</h2>
+<div class="table-wrap">
+  <table>
+    <thead><tr><th>계정</th><th class="numeric">잔액</th><th class="numeric">전월 말 대비</th></tr></thead>
+    {% for group in groups %}
+    <tbody>
+      <tr class="subtotal">
+        <th scope="rowgroup">{{ group.name }} 소계</th>
+        <td class="numeric">{{ group.current|won }}</td>
+        <td class="numeric">{% if group.change > 0 %}+{% endif %}{{ group.change|won }}</td>
+      </tr>
+      {% for a in group.accounts %}
+      <tr><td><a href="{% url 'history' book.pk %}?account={{ a.pk }}&amp;period=until&amp;end={{ day|iso_date }}">{{ a.name }}</a>
+        {% if a.status == '종료' %}<small>종료 {{ a.closed|iso_date }}{% if a.current %} · 잔액 확인{% endif %}</small>
+        {% elif a.closed %}<small>종료일 {{ a.closed|iso_date }}</small>{% endif %}
+      </td>
+        <td class="numeric">{{ a.current|won }}</td><td class="numeric">{% if a.change > 0 %}+{% endif %}{{ a.change|won }}</td></tr>
+      {% endfor %}
+    </tbody>
+    {% empty %}
+    <tbody><tr><td colspan="3" class="empty">등록된 {{ heading }} 계정이 없습니다.</td></tr></tbody>
+    {% endfor %}
+  </table>
+</div>

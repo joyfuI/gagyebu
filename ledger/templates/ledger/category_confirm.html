@@ -1,0 +1,24 @@
+{% extends "ledger/base.html" %}
+{% block content %}
+<form method="post" class="panel narrow stack">
+  {% csrf_token %}
+  {% for field in form %}{{ field.as_hidden }}{% endfor %}
+  <div>
+    {% if not form %}마지막 소분류를 삭제하면 기존 거래가 대분류로 이동합니다.
+    {% elif form.move_to %}대분류에 직접 기록한 거래를 선택한 소분류로 옮깁니다.
+    {% else %}첫 소분류를 추가하면 대분류에 기록한 거래가 이 소분류로 이동합니다.{% endif %}
+  </div>
+  <div>
+    <div class="line">현재 분류<strong>{{ change.source }}</strong></div>
+    <div class="line">이동할 분류<strong>{{ change.target }}</strong></div>
+    <div class="line">이동할 거래<strong>{{ change.count|floatformat:"0g" }}건</strong></div>
+    <small>거래일, 금액, 메모와 결제 내역은 그대로 유지됩니다.</small>
+  </div>
+  <div class="actions">
+    <a href="{{ cancel_url }}">취소</a>
+    <button name="confirm_move" value="{{ change.token }}" class="{% if form %}primary{% else %}danger{% endif %}">
+      {% if form %}이동하고 저장{% else %}이동하고 삭제{% endif %}
+    </button>
+  </div>
+</form>
+{% endblock %}

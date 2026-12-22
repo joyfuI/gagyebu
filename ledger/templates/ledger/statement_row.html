@@ -1,0 +1,7 @@
+{% load dates money %}
+<a class="line item" href="{% url 'bill' book.pk r.pk %}">
+  <div><strong>{{ r.card.name }} · {{ r.month|iso_month }}</strong>
+  {% if not grouped %}<p><span data-issuer="{{ r.card.issuer }}">{{ r.card.issuer }}</span> · 결제 예정일 {{ r.due|date_with_weekday }} · {{ r.card.bank }}</p>{% endif %}
+  <p>청구 {{ r.charge|won }} · 납부 {{ r.paid|won }}{% if r.carried %} · 이월 환불 {{ r.carried|won }}{% endif %}</p></div>
+  <span>{% if r.refundable %}입금 가능 {{ r.refundable|won }}{% elif r.settled_due %}완납{% else %}미납 {{ r.outstanding|won }}{% endif %} ›</span>
+</a>

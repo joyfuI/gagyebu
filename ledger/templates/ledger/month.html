@@ -1,14 +1,18 @@
 {% load dates %}
 <div class="month">
   {% if prev >= min_date %}
-  <a aria-label="이전 달" href="{% querystring month=prev|iso_date start=None end=None page=None %}">
-    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg>
+  <a class="month-arrow" aria-label="이전 달" href="{% querystring month=prev|iso_date start=None end=None page=None %}">
+    {% partialdef prev_arrow inline %}
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg>
+    {% endpartialdef %}
   </a>
   {% endif %}
   <span>{% if range_start %}{{ range_start|iso_date }} ~ {{ range_end|iso_date }}{% else %}{{ month|iso_month }}{% endif %}</span>
   {% if next <= max_date %}
-  <a aria-label="다음 달" href="{% querystring month=next|iso_date start=None end=None page=None %}">
-    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
+  <a class="month-arrow" aria-label="다음 달" href="{% querystring month=next|iso_date start=None end=None page=None %}">
+    {% partialdef next_arrow inline %}
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
+    {% endpartialdef %}
   </a>
   {% endif %}
 </div>

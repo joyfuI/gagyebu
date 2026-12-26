@@ -169,8 +169,8 @@ td.record-links{width:1%;white-space:nowrap}
 .summary .income{color:var(--green)}
 .summary small{margin-top:4px}
 .month{font-size:17px;font-weight:700;white-space:nowrap;gap:10px}
-.month a{display:grid;place-items:center;width:36px;height:36px;background:#fff;border:1px solid var(--line);border-radius:50%}
-.month a:hover{background:var(--sky);text-decoration:none}
+.month-arrow{display:grid;place-items:center;width:36px;height:36px;color:var(--blue);background:#fff;border:1px solid var(--line);border-radius:50%}
+.month-arrow:not(:disabled):hover{background:var(--sky);text-decoration:none}
 #main:has(.write-layout){width:min(1440px,max(92%,100% - 48px));container-type:inline-size}
 .write-layout{display:grid;grid-template-columns:minmax(0,56fr) minmax(0,44fr);gap:20px;align-items:start}
 .write-layout #entry{min-width:0;padding:22px}
@@ -190,9 +190,7 @@ td.record-links{width:1%;white-space:nowrap}
   #entry-calendar{position:sticky;top:16px}
 }
 .calendar-bar{flex-wrap:wrap;justify-content:center;padding:12px 14px;gap:12px}
-.calendar-bar .month{gap:8px}
-.calendar-bar button{display:grid;place-content:center;border:1px solid var(--line);color:var(--blue);width:34px;height:34px;border-radius:50%;font-size:23px}
-.calendar-bar [data-today]{width:auto;padding:0 12px;font-size:13px;border-radius:8px}
+.calendar-bar [data-today]{height:34px;padding:0 12px;font-size:13px;color:var(--blue);border:1px solid var(--line);border-radius:8px}
 .calendar-legend{flex:auto;min-width:min(300px,100%);display:grid;grid-template-columns:repeat(3,minmax(0,1fr));text-align:center;font-size:13px;font-weight:600}
 .calendar-legend div+div{border-left:1px solid var(--line)}
 .calendar-legend span{display:flex;justify-content:center;align-items:center;gap:4px;white-space:nowrap}
@@ -208,7 +206,7 @@ td.record-links{width:1%;white-space:nowrap}
   font-size:clamp(12px,2.2cqw,14px);font-weight:550;line-height:1.3;text-align:right}
 .calendar-days b{font-size:14px;font-weight:600;text-align:left}
 .calendar-days [aria-current] b::after{content:"오늘";float:right;font-size:11px;color:var(--blue)}
-.calendar-days button:hover,.calendar-bar button:enabled:hover{background:var(--bg)}
+.calendar-days button:hover,.calendar-bar [data-today]:hover{background:var(--bg)}
 .calendar-days button[aria-pressed=true]{background:var(--sky);box-shadow:inset 0 0 0 2px var(--blue);border-radius:5px}
 .calendar-days button[aria-pressed=true] b{text-decoration:underline;text-underline-offset:3px;font-weight:800}
 .calendar-days button:focus-visible{outline-offset:-4px}
@@ -235,7 +233,7 @@ td.record-links{width:1%;white-space:nowrap}
   .calendar-days [aria-current] b::after{content:"●";font-size:9px}
 }
 @media(pointer:coarse){
-  .calendar-bar button,#calendar-toggle{min-width:44px;min-height:44px}
+  .month-arrow,.calendar-bar [data-today],#calendar-toggle{min-width:44px;min-height:44px}
 }
 .inline{align-items:end;flex-wrap:wrap}
 .inline label{flex:1;min-width:128px;max-width:100%}
@@ -382,7 +380,7 @@ tbody .transaction-count,tbody .transaction-count a{font-weight:400}
   .tabs input+span{font-size:14px}
   .actions{gap:16px}
   .month{gap:6px;font-size:15px}
-  .month a{width:32px;height:32px}
+  .month-arrow{width:32px;height:32px}
   .summary{padding:14px 0}
   .summary div{padding:0 10px;font-size:12px}
   .summary strong{font-size:15px;word-break:break-all;line-height:1.3}

@@ -1,9 +1,13 @@
 {% load dates money %}
 <div class="bar calendar-bar">
   <div class="month">
-    <button type="button" aria-label="이전 달" data-month="{{ calendar.prev|iso_date }}" {% if calendar.prev < min_date %}disabled{% endif %}>‹</button>
+    <button type="button" class="month-arrow" aria-label="이전 달" data-month="{{ calendar.prev|iso_date }}"{% if calendar.prev < min_date %} disabled{% endif %}>
+      {% include "ledger/month.html#prev_arrow" %}
+    </button>
     <strong data-month-start="{{ calendar.month|iso_date }}">{{ calendar.month|iso_month }}</strong>
-    <button type="button" aria-label="다음 달" data-month="{{ calendar.next|iso_date }}" {% if calendar.next > max_date %}disabled{% endif %}>›</button>
+    <button type="button" class="month-arrow" aria-label="다음 달" data-month="{{ calendar.next|iso_date }}"{% if calendar.next > max_date %} disabled{% endif %}>
+      {% include "ledger/month.html#next_arrow" %}
+    </button>
     <button type="button" data-today="{{ calendar.today|iso_date }}">오늘</button>
   </div>
   <div class="calendar-legend" role="group" aria-label="{{ calendar.month|iso_month }} 월 합계">

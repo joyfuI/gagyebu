@@ -38,10 +38,13 @@
 - 배포 및 운영
   - [GitHub Packages에 이미지 게시](#github-packages에-이미지-게시)
   - [Docker Compose로 배포](#docker-compose로-배포)
+    - [외부 리버스 프록시 준비](#외부-리버스-프록시-준비)
     - [최초 실행](#최초-실행)
     - [소스에서 직접 빌드할 때](#소스에서-직접-빌드할-때)
     - [백업 시각과 보존 정책](#백업-시각과-보존-정책)
     - [업데이트 전 백업과 외부 보관](#업데이트-전-백업과-외부-보관)
+    - [기존 Caddy 구성에서 전환](#기존-caddy-구성에서-전환)
+    - [이미지 업데이트](#이미지-업데이트)
     - [이전 이미지로 복귀](#이전-이미지로-복귀)
     - [기존 SQLite DB 이전 및 복구](#기존-sqlite-db-이전-및-복구)
   - [Docker 없이 운영할 때](#docker-없이-운영할-때)
@@ -230,18 +233,25 @@ uv run manage.py runserver 127.0.0.1:8000
 
 - **자동 실행** — `main`에 푸시하면 실행합니다. Markdown 파일과 `docs/` 안의 파일만 변경하면 건너뜁니다. 다른 브랜치와 태그 푸시도 제외합니다.
 - **수동 실행** — 기본 브랜치에 워크플로를 등록한 뒤 **Actions → Publish Docker image → Run workflow**에서 `main`을 선택합니다. 코드 변경 없이 다시 빌드할 수 있습니다. 다른 브랜치를 선택하면 작업을 건너뜁니다.
-- **게시 조건** — Django 검사와 테스트를 통과하면 GitHub 러너에서 AMD64 이미지를 빌드합니다. 임시 키와 새 볼륨으로 Compose를 기동해 운영 설정, HTTPS 로그인 화면, 정적 파일, 관리자 접근 차단, SQLite 백업과 컨테이너 재생성 후 데이터 유지를 검사합니다. 성공하면 [AMD64와 ARM64용 이미지](https://docs.docker.com/build/ci/github-actions/multi-platform/)를 함께 게시합니다. 검사에 실패하면 기존 `latest`를 유지합니다.
+- **게시 조건** — Django 검사와 테스트를 통과하면 GitHub 러너에서 AMD64 이미지를 빌드합니다. 임시 키와 새 네트워크·볼륨으로 Compose를 기동합니다. 신뢰할 프록시로 지정한 테스트 컨테이너에서 HTTPS 전달 헤더를 보내 일반·관리자 로그인 화면과 정적 파일의 해시·압축·캐시를 검사합니다. 운영 설정, SQLite 백업과 컨테이너 재생성 후 데이터 유지까지 확인한 뒤 [AMD64와 ARM64용 이미지](https://docs.docker.com/build/ci/github-actions/multi-platform/)를 함께 게시합니다. 검사에 실패하면 기존 `latest`를 유지합니다.
 - **권한** — 게시 작업은 저장소의 `GITHUB_TOKEN`에 `contents: read`, `packages: write` 권한을 부여합니다. 별도의 게시용 토큰과 운영 서버의 비밀키는 필요 없습니다. 같은 이름의 패키지가 이미 있으면 패키지 설정에서 해당 저장소에 쓰기 권한이 있는지 확인합니다. [GitHub Container Registry 인증 및 권한](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry)
 
 새 이미지가 게시되어도 운영 서버는 그대로 실행됩니다. 업데이트 시점은 서버에서 직접 정합니다. 별도 버전 태그는 생성하지 않으며 이미지의 `org.opencontainers.image.revision` 라벨에서 소스 커밋 SHA를 확인할 수 있습니다.
 
 ## Docker Compose로 배포
 
-로컬 디스크가 있는 단일 Linux 서버에서 Docker Engine과 Compose 플러그인을 사용합니다. 기본 구성은 Caddy가 직접 HTTPS를 처리합니다. 서버에 도메인의 A/AAAA 레코드를 연결하고 TCP 80과 443을 Caddy에 전달합니다. 기존 프록시나 CDN 뒤에 그대로 배치하면 관리자 IP 제한과 로그인 실패 집계가 잘못될 수 있습니다. [Caddy 자동 HTTPS 조건](https://caddyserver.com/docs/automatic-https)을 확인합니다.
+로컬 디스크가 있는 단일 Linux 서버에서 Docker Engine과 Compose 플러그인을 사용합니다. 이 프로젝트는 `web` 컨테이너 하나를 실행하며 호스트에 포트를 공개하지 않습니다. 같은 서버의 별도 리버스 프록시 컨테이너가 HTTPS와 관리자 접근 제한을 담당합니다. 기존 설치는 [기존 Caddy 구성에서 전환](#기존-caddy-구성에서-전환)을 먼저 확인합니다.
+
+### 외부 리버스 프록시 준비
+
+1. 프록시와 가계부를 연결할 [Docker 외부 네트워크](https://docs.docker.com/compose/how-tos/networking/#connecting-multiple-compose-projects)를 준비합니다. 기존 네트워크를 사용하거나, 전용으로 만들려면 서버의 다른 네트워크와 겹치지 않는 대역을 선택합니다. 예를 들어 `docker network create --subnet 172.28.50.0/29 gagyebu-proxy`로 만든 뒤 프록시 쪽 Compose에서 이 네트워크에 프록시의 고정 IP를 `172.28.50.2`로 지정합니다.
+2. 프록시에서 단일 도메인의 인증서 발급·갱신과 HTTP에서 HTTPS로의 전환을 설정합니다. `/static/`을 포함한 모든 경로의 전달 대상은 `http://gagyebu-web:8000`입니다. `gagyebu-web`은 이 네트워크에서 사용하는 별칭입니다.
+3. 프록시에서 허용한 도메인의 원래 `Host`를 유지합니다. 외부에서 보낸 전달 헤더를 제거하고 검증한 접속 IP로 `X-Forwarded-For`, HTTPS 요청에는 `X-Forwarded-Proto: https`를 설정합니다. 로그에 요청 헤더나 검색어를 포함한 전체 URL을 남기지 않습니다.
+4. **외부에 공개하기 전에** 프록시에서 `/admin`과 `/admin/` 이하 전체를 관리자 IP 또는 VPN 대역에만 허용하고 나머지는 403으로 차단합니다. 이 제한이 없으면 Django의 스태프 인증만 적용됩니다.
 
 ### 최초 실행
 
-GHCR에서 이미지를 받는 서버에는 [compose.yaml](compose.yaml), [Caddyfile](Caddyfile), [.env.example](.env.example)을 같은 디렉터리에 복사합니다. 기존 배포를 전환할 때는 DB를 백업한 뒤 기존 디렉터리와 Compose 프로젝트 이름, `.env`를 유지하고 `GAGYEBU_IMAGE`만 추가합니다.
+GHCR에서 이미지를 받는 서버에는 [compose.yaml](compose.yaml)과 [.env.example](.env.example)을 같은 디렉터리에 복사합니다.
 
 비공개 패키지는 서버에서 `docker login ghcr.io`를 실행합니다. 사용자 이름에는 패키지 읽기 권한이 있는 GitHub 아이디를, 비밀번호에는 `read:packages` 권한을 부여한 개인 액세스 토큰(classic)을 입력합니다. 토큰을 프로젝트 파일에 저장하지 않습니다.
 
@@ -258,7 +268,10 @@ docker run --rm python:3.15-slim-trixie python -c "import secrets; print(secrets
 | `GAGYEBU_IMAGE` | GHCR 이미지의 소문자 경로. 예시 `ghcr.io/owner/gagyebu`. Compose가 `:latest`를 붙입니다. 직접 빌드할 때만 비워 둡니다. |
 | `DJANGO_ALLOWED_HOSTS` | 프로토콜과 포트를 뺀 단일 도메인. 예시 `ledger.example.com` |
 | `DJANGO_SECRET_KEY` | 위에서 생성한 운영 전용 키 |
-| `ADMIN_IPS` | Caddy에서 보이는 관리자 IP 또는 VPN 대역. 여러 값은 공백으로 구분합니다. 예시 `192.0.2.10 2001:db8::1` |
+| `PROXY_NETWORK` | 프록시가 참여한 기존 Docker 네트워크의 실제 이름. 위 예시에서는 `gagyebu-proxy` |
+| `FORWARDED_ALLOW_IPS` | 이 네트워크에서 보이는 프록시의 고정 IP. 위 예시에서는 `172.28.50.2`. 여러 주소는 쉼표로 구분합니다. 프록시와 가계부만 연결한 전용 네트워크에서는 해당 CIDR도 가능합니다. |
+
+Compose가 내부 상태 검사용 `127.0.0.1`을 자동으로 추가합니다. `FORWARDED_ALLOW_IPS`는 [Uvicorn이 전달 헤더를 신뢰할 발신 주소](https://uvicorn.dev/settings/#http)입니다. 여기에 관리자 접속 IP, `*` 또는 다른 컨테이너까지 포함하는 공유 대역을 넣지 않습니다. `DJANGO_TRUST_PROXY_SSL`은 켜지 않습니다.
 
 > [!IMPORTANT]
 > 기존 장부를 이전할 경우 첫 기동 전에 [기존 SQLite DB 이전 및 복구](#기존-sqlite-db-이전-및-복구) 절차를 진행합니다. 기본 구성은 새 [Docker 볼륨](https://docs.docker.com/engine/storage/volumes/)에 빈 DB를 만들며 호스트의 `db.sqlite3`와 `backups/`는 자동으로 가져오지 않습니다.
@@ -271,14 +284,16 @@ docker compose exec web python manage.py check --deploy
 docker compose exec web python manage.py createsuperuser
 ```
 
-기존 관리자 계정이 있으면 마지막 명령은 생략합니다. 기본 HSTS 정책에서는 `check --deploy`에 W005, W021 경고가 남습니다. 허용한 IP에서 `https://내도메인/admin/`으로 접속해 사용자·장부·참여자를 등록합니다. 다른 네트워크에서는 `/admin/`과 `/admin/login/`이 모두 403인지 확인합니다. 일반 로그인, 정적 파일, 장부 접근 권한과 로그아웃도 확인합니다.
+기존 관리자 계정이 있으면 마지막 명령은 생략합니다. 기본 HSTS 정책에서는 `check --deploy`에 W005, W021 경고가 남습니다.
 
-| 서비스 | 역할과 저장 위치 |
-|---|---|
-| `web` | UID 10001로 마이그레이션과 정적 파일 수집 후 Uvicorn과 백업 스케줄러를 실행합니다. `data` 볼륨의 `/data/db.sqlite3`에 기록하고 `backups` 볼륨의 `/app/backups/`에 백업합니다. 8000 포트는 호스트에 공개하지 않습니다. |
-| `caddy` | 80/443 포트에서 요청을 받고 `staticfiles` 볼륨만 읽기 전용으로 제공합니다. 인증서는 `caddy_data`에 유지합니다. |
+상태 검사는 컨테이너 내부에서 실행합니다. 실제 도메인에서는 다음을 별도로 확인합니다.
 
-Compose가 `.env`에서 필요한 값만 각 서비스로 전달합니다. Uvicorn은 [프록시 헤더 설정](https://uvicorn.dev/settings/#http)에 따라 Caddy의 고정 IP와 컨테이너 내부 상태 검사만 신뢰합니다. 이 구성에서는 `DJANGO_TRUST_PROXY_SSL`을 별도로 켜지 않습니다. 네트워크가 겹치면 `compose.yaml`의 `subnet`, `ipv4_address`, `FORWARDED_ALLOW_IPS`를 함께 변경합니다.
+- 허용한 IP에서 `https://내도메인/admin/`으로 접속해 사용자·장부·참여자를 등록합니다. 허용하지 않은 IP에서는 `/admin`, `/admin/`, `/admin/login/`이 모두 403이어야 합니다.
+- 일반 로그인과 로그아웃, 장부 권한, 가계부와 관리자 화면의 CSS·JS를 확인합니다. HTTPS 전환이 반복되거나 로그인 실패가 프록시 IP로 집계되면 프록시의 실제 주소와 `FORWARDED_ALLOW_IPS`, 전달 헤더를 확인합니다.
+
+`web`은 UID 10001로 마이그레이션과 정적 파일 수집 후 Uvicorn과 백업 스케줄러를 실행합니다. `data` 볼륨의 `/data/db.sqlite3`에 기록하고 `backups` 볼륨의 `/app/backups/`에 백업합니다.
+
+운영 설정에서는 [WhiteNoise](https://whitenoise.readthedocs.io/en/stable/django.html)가 컨테이너의 `/app/staticfiles/`에서 정적 파일을 제공합니다. 기동 시 `collectstatic`으로 파일명에 해시를 붙이고 압축본을 생성합니다. 정적 파일용 공유 볼륨은 필요 없습니다. Uvicorn에서 [동기식 파일을 ASGI로 전송](https://docs.djangoproject.com/en/6.1/ref/request-response/#fileresponse-objects)할 때 파일 전체를 읽으므로 `StreamingHttpResponse must consume synchronous iterators` 경고가 나타날 수 있습니다.
 
 ### 소스에서 직접 빌드할 때
 
@@ -286,7 +301,6 @@ GitHub 없이 빌드할 때는 프로젝트 전체를 준비합니다. Linux 서
 
 ```sh
 docker compose config --quiet
-docker compose pull caddy
 docker compose build --pull web
 docker compose up -d --wait
 ```
@@ -326,25 +340,39 @@ snapshot=$(docker compose exec -T web python -m config.backup) &&
 > [!WARNING]
 > `docker compose down -v`는 DB와 백업 볼륨까지 삭제하므로 사용하지 않습니다.
 
-GHCR 배포는 백업 후 다음 명령으로 업데이트합니다. 먼저 실행 중인 이미지를 서버에 `localhost/gagyebu-previous:latest`로 표시해 둡니다. 이 태그는 다음 업데이트 때 교체됩니다. 이전 이미지 보관에 실패하면 업데이트를 중단하세요. `compose.yaml`이나 `Caddyfile`이 변경됐다면 해당 파일도 갱신합니다. Caddy 설정 파일만 바뀐 경우에는 `docker compose up -d --force-recreate caddy`로 다시 적용합니다. 소스에서 직접 빌드하는 서버는 소스를 갱신하고 위의 직접 빌드 절차를 따릅니다.
+백업 후에는 실행 중인 이미지를 서버에 `localhost/gagyebu-previous:latest`로 표시해 둡니다. 이 태그는 다음 업데이트 때 교체됩니다. 이전 이미지 보관에 실패하면 업데이트를 중단하세요.
 
 ```sh
 current=$(docker inspect --format '{{.Image}}' "$(docker compose ps -q web)") &&
-  docker image tag "$current" localhost/gagyebu-previous:latest &&
-  docker compose pull &&
+  docker image tag "$current" localhost/gagyebu-previous:latest
+```
+
+### 기존 Caddy 구성에서 전환
+
+1. [외부 리버스 프록시](#외부-리버스-프록시-준비)를 준비합니다. 기존 `ADMIN_IPS`의 허용 범위를 프록시로 옮깁니다. 같은 80/443 포트를 사용한다면 기존 Caddy를 중지한 뒤 새 프록시에서 엽니다.
+2. 변경 요청을 중단하고 [DB 백업과 이전 이미지 보관](#업데이트-전-백업과-외부-보관)을 마칩니다. 기존 Compose 파일과 `Caddyfile`, `.env`도 안전하게 보관합니다.
+3. **기존 Compose 파일로** `docker compose down`을 실행해 이전 컨테이너와 전용 네트워크를 정리합니다. `-v`를 붙이지 않습니다. 복귀에 필요한 인증서와 정적 파일 볼륨도 남겨 둡니다.
+4. 디렉터리, Compose 프로젝트 이름, 비밀키를 유지하고 새 `compose.yaml`을 적용합니다. `.env`에 `PROXY_NETWORK`와 `FORWARDED_ALLOW_IPS`를 추가하고 `ADMIN_IPS`를 제거합니다. [최초 실행](#최초-실행)의 설정 검사부터 진행해 기존 장부와 백업, HTTPS 로그인과 관리자 접근 제한을 확인합니다. 직접 빌드한다면 [소스 빌드 절차](#소스에서-직접-빌드할-때)를 따릅니다.
+
+### 이미지 업데이트
+
+[DB 백업과 이전 이미지 보관](#업데이트-전-백업과-외부-보관)을 마친 뒤 `compose.yaml`이 변경됐다면 해당 파일도 갱신합니다. GHCR 배포는 다음 명령으로 업데이트합니다. 소스에서 직접 빌드하는 서버는 소스를 갱신하고 위의 직접 빌드 절차를 따릅니다.
+
+```sh
+docker compose pull &&
   docker compose up -d --wait &&
   docker compose exec web python manage.py check --deploy
 docker compose ps
 docker inspect --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}' "$(docker compose ps -q web)"
 ```
 
-로그는 `docker compose logs --tail=100 web caddy`로 확인합니다. 종료는 `docker compose down`, 다시 시작할 때는 `docker compose up -d --wait`를 사용합니다.
+로그는 `docker compose logs --tail=100 web`으로 확인합니다. 종료는 `docker compose down`, 다시 시작할 때는 `docker compose up -d --wait`를 사용합니다. 외부 프록시와 외부 네트워크는 별도로 관리합니다.
 
 ### 이전 이미지로 복귀
 
 GHCR 업데이트 후 문제가 생기면 변경 요청을 중단하고 현재 DB와 로그를 별도로 보관합니다. 이전 코드가 현재 DB 구조를 지원하는지 먼저 확인합니다. 호환되지 않으면 [기존 SQLite DB 이전 및 복구](#기존-sqlite-db-이전-및-복구) 절차로 업데이트 직전 사본을 새 볼륨에 복구합니다. 사본을 만든 뒤의 거래는 별도로 대조해야 합니다.
 
-이전 버전의 Compose 및 Caddy 설정을 준비하고 `.env`의 원래 이미지 경로를 기록합니다. `GAGYEBU_IMAGE=localhost/gagyebu-previous`로 설정한 뒤 실행합니다.
+이전 버전의 Compose 파일과 환경 설정을 준비하고 `.env`의 원래 이미지 경로를 기록합니다. 내장 Caddy가 있던 버전으로 돌아간다면 외부 프록시와 80/443 포트가 충돌하지 않도록 조정하고 이전 `Caddyfile`과 `ADMIN_IPS`도 복원합니다. `GAGYEBU_IMAGE=localhost/gagyebu-previous`로 설정한 뒤 실행합니다.
 
 ```sh
 docker compose up -d --pull never --wait
@@ -363,7 +391,7 @@ docker compose pull web
 docker compose run --rm --no-deps -T web sh -ec 'test -z "$(ls -A /data)"; umask 077; cat > /data/db.sqlite3' < backups/검증한사본.sqlite3
 ```
 
-직접 빌드하는 서버에서는 첫 줄을 `docker compose build web`으로 바꿉니다. 복사에 성공하면 최초 실행 절차를 진행합니다. 복구 시에는 Caddy를 열기 전에 `docker compose run --rm --no-deps web python manage.py migrate --noinput` 후 `docker compose run --rm --no-deps web python manage.py shell -c "from django.contrib.sessions.models import Session; Session.objects.all().delete()"`로 복구한 세션을 무효화합니다. 사용자·장부·최근 거래와 잔액을 검증한 후 사용을 재개합니다.
+직접 빌드하는 서버에서는 첫 줄을 `docker compose build web`으로 바꿉니다. 복구 시에는 외부 프록시에서 접근을 차단한 상태로 `docker compose run --rm --no-deps web python manage.py migrate --noinput` 후 `docker compose run --rm --no-deps web python manage.py shell -c "from django.contrib.sessions.models import Session; Session.objects.all().delete()"`로 복구한 세션을 무효화합니다. 최초 실행 절차를 진행하고 사용자·장부·최근 거래와 잔액을 검증한 후 사용을 재개합니다.
 
 ## Docker 없이 운영할 때
 
@@ -391,7 +419,7 @@ uv run manage.py check --deploy --settings=config.production
 운영 기본값은 HTTPS 강제, 보안 쿠키, HSTS 1시간입니다. 하위 도메인과 사전 등록 옵션을 끈 상태에서 W005와 W021 경고가 남습니다. 사전 등록 옵션은 HSTS 기간을 1년으로 늘립니다. 헤더 옵션만 켜도 브라우저 사전 등록 신청이 되는 것은 아닙니다.
 
 - 단일 서버의 영구 로컬 디스크에 DB를 둡니다. 운영 WSGI/ASGI 서버는 `config.wsgi:application` 또는 `config.asgi:application`으로 실행하고 내부 주소에서만 수신합니다. 개발용 runserver는 외부에 공개하지 않습니다.
-- HTTPS 프록시에서 허용 도메인만 받아 HTTP 요청을 HTTPS로 전환합니다. `/static/`은 `staticfiles/`만 제공합니다. 프로젝트 루트, DB, 백업 파일은 절대 정적 파일로 공개하지 않습니다.
+- HTTPS 프록시에서 허용 도메인만 받아 HTTP 요청을 HTTPS로 전환합니다. `/static/`도 앱으로 전달하면 WhiteNoise가 `staticfiles/`에서 제공합니다. 프로젝트 루트, DB, 백업 파일은 절대 정적 파일로 공개하지 않습니다.
 - 관리자 경로 `/admin/` 전체는 프록시에서 VPN 또는 지정한 관리자 IP만 허용하고 나머지는 차단합니다. 외부 네트워크에서 차단되는지 별도로 검사합니다. 프록시가 설정되지 않은 상태에서는 앱의 스태프 인증만 적용됩니다.
 - 일반 로그인과 관리자 로그인은 동일 아이디·IP의 5회 실패를 합산하여 15분간 차단합니다. 앱에는 신뢰할 수 있는 서버가 검증한 실제 접속 IP가 `REMOTE_ADDR`로 전달되도록 합니다. 프록시 주소만 전달하면 접속자들이 같은 IP로 집계됩니다. 외부에서 보낸 IP와 프로토콜 헤더를 직접 신뢰하지 않습니다. [Django 프록시 설정](https://docs.djangoproject.com/en/6.1/ref/settings/#secure-proxy-ssl-header)
 - 호스트 설정, HTTPS 전환, CSRF 보호, 로그인, 장부 권한, 로그아웃을 실제 도메인에서 점검합니다. 운영 로그에 비밀번호, 세션, 거래 메모나 검색어가 담긴 URL 전체를 남기지 않습니다.

@@ -12,6 +12,13 @@ if len(SECRET_KEY) < 50 or SECRET_KEY.startswith("django-insecure-") or len(set(
 if not ALLOWED_HOSTS or "*" in ALLOWED_HOSTS:
     raise ImproperlyConfigured("운영 호스트를 지정하세요.")
 
+MIDDLEWARE = MIDDLEWARE.copy()
+MIDDLEWARE.insert(1, "whitenoise.middleware.WhiteNoiseMiddleware")
+STORAGES = {
+    "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
+    "staticfiles": {"BACKEND": "whitenoise.storage.CompressedManifestStaticFilesStorage"},
+}
+
 if os.environ.get("DJANGO_DB_PATH"):
     DATABASES = {
         "default": {**DATABASES["default"], "NAME": Path(os.environ["DJANGO_DB_PATH"])},

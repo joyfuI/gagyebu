@@ -9,4 +9,5 @@ dependencies = [
     "django-axes>=9.1,<10",
     "holidays>=0.110",
     "uvicorn>=0.56.0",
+    "whitenoise>=6.12",
 ]

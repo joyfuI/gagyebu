@@ -6,7 +6,7 @@ services:
     environment:
       DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:?Set DJANGO_SECRET_KEY in .env}
       DJANGO_ALLOWED_HOSTS: ${DJANGO_ALLOWED_HOSTS:?Set a single hostname in .env}
-      FORWARDED_ALLOW_IPS: 127.0.0.1,172.30.254.6
+      FORWARDED_ALLOW_IPS: "127.0.0.1,${FORWARDED_ALLOW_IPS:?Set trusted proxy IPs in .env}"
       BACKUP_TIME: "${BACKUP_TIME:-03:00}"
       BACKUP_KEEP_DAILY: "${BACKUP_KEEP_DAILY:-7}"
       BACKUP_KEEP_WEEKLY: "${BACKUP_KEEP_WEEKLY:-4}"
@@ -14,7 +14,10 @@ services:
     volumes:
       - data:/data
       - backups:/app/backups
-      - staticfiles:/app/staticfiles
+    networks:
+      proxy:
+        aliases:
+          - gagyebu-web
     healthcheck:
       test:
         - CMD
@@ -32,36 +35,11 @@ services:
       start_period: 30s
       retries: 4
 
-  caddy:
-    image: caddy:2.11-alpine
-    restart: unless-stopped
-    depends_on:
-      web:
-        condition: service_healthy
-    environment:
-      SITE_HOST: ${DJANGO_ALLOWED_HOSTS:?Set a single hostname in .env}
-      ADMIN_IPS: ${ADMIN_IPS:?Set the admin IP or CIDR in .env}
-    ports:
-      - "80:80"
-      - "443:443"
-    volumes:
-      - ./Caddyfile:/etc/caddy/Caddyfile:ro
-      - staticfiles:/srv/static:ro
-      - caddy_data:/data
-      - caddy_config:/config
-    networks:
-      default:
-        ipv4_address: 172.30.254.6
-
 networks:
-  default:
-    ipam:
-      config:
-        - subnet: 172.30.254.0/29
+  proxy:
+    external: true
+    name: ${PROXY_NETWORK:?Set the external proxy network name in .env}
 
 volumes:
   data:
   backups:
-  staticfiles:
-  caddy_data:
-  caddy_config:

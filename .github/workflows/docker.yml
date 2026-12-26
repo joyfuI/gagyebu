@@ -53,29 +53,46 @@ jobs:
       - name: 게시 전 Compose 기동 검사
         env:
           DJANGO_ALLOWED_HOSTS: localhost
-          ADMIN_IPS: 192.0.2.1
+          PROXY_NETWORK: gagyebu-ci-proxy
+          FORWARDED_ALLOW_IPS: 192.0.2.6
           COMPOSE_PROJECT_NAME: gagyebu-ci
         run: |
           DJANGO_SECRET_KEY=$(openssl rand -hex 48)
           export DJANGO_SECRET_KEY
           docker compose config --quiet
           docker buildx build --load --tag "$GAGYEBU_IMAGE:latest" .
-          docker compose pull caddy
+          docker network create --subnet 192.0.2.0/29 "$PROXY_NETWORK"
+          trap 'docker compose down && docker network rm "$PROXY_NETWORK"' EXIT
           trap 'docker compose logs --tail=60' ERR
           docker compose up -d --pull never --wait --wait-timeout 120
           docker compose exec -T web python manage.py check --deploy
-          check_status() {
-            local status
-            status=$(curl -ksS --retry 5 --retry-all-errors --max-time 10 \
-              -o /dev/null -w '%{http_code}' "https://localhost$1")
-            test "$status" = "$2"
-          }
-          check_status /login/ 200
-          check_status /static/ledger/app.css 200
-          check_status /static/ledger/app.js 200
-          check_status /static/ledger/entry.js 200
-          check_status /static/ledger/schedule.js 200
-          check_status /admin/ 403
+          docker run --rm -i --network "$PROXY_NETWORK" --ip "$FORWARDED_ALLOW_IPS" \
+            "$GAGYEBU_IMAGE:latest" python - <<'PY'
+          import re
+          from http.client import HTTPConnection
+
+          conn = HTTPConnection("gagyebu-web", 8000, timeout=10)
+          def get(path, encoding="identity"):
+              conn.request("GET", path, headers={
+                  "Host": "localhost", "X-Forwarded-Proto": "https", "Accept-Encoding": encoding,
+              })
+              response = conn.getresponse()
+              body = response.read()
+              assert response.status == 200 and body, (path, response.status)
+              return body, response.headers
+
+          for page in ("/login/", "/admin/login/"):
+              html, _ = get(page)
+              assets = re.findall(r'(?:href|src)="(/static/[^"]+\.[0-9a-f]{12}\.(?:css|js|svg))"', html.decode())
+              assert any(path.endswith(".css") for path in assets), page
+              for path in assets:
+                  _, headers = get(path, "gzip")
+                  assert "immutable" in headers["Cache-Control"], path
+                  if path.startswith("/static/ledger/app."):
+                      assert headers["Content-Encoding"] == "gzip", path
+          get("/static/ledger/entry.js")
+          get("/static/ledger/schedule.js")
+          PY
           docker compose exec -T web sh -ec 'test -s backups/ledger-????-??-??.sqlite3'
           docker compose exec -T web python manage.py shell -c \
             'from django.contrib.auth import get_user_model; get_user_model().objects.create_user("ci-volume-check")'
@@ -85,7 +102,6 @@ jobs:
           test "$before" = "$(docker compose exec -T web stat -c '%i %y' "$snapshot")"
           docker compose exec -T web python manage.py shell -c \
             'from django.contrib.auth import get_user_model; get_user_model().objects.get(username="ci-volume-check")'
-          docker compose down
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io

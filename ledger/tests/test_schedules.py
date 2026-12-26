@@ -124,15 +124,31 @@ class SchedulesTests(LedgerTestCase):
             counts.append(len(queries))
         self.assertEqual(counts[:3], counts[3:])
 
-    def test_long_schedule_can_be_saved(self):
-        response = self.client.post(self.url("write"), self.purchase_data(250000, 0, months=250))
-        self.assertEqual(response.status_code, 302)
-        entry = self.book.entries.get()
-        data = {"version": entry.version}
-        for i, (line, amount, discount, fee) in enumerate(services.charge_rows(entry, self.card.pk)):
+    def test_max_installments_can_be_previewed_saved_and_revised(self):
+        entry = self.assert_preview_saved(None, self.purchase_data(60000, 0, months=60))
+        rows = services.charge_rows(entry, self.card.pk)
+        self.assertEqual(len(rows), 60)
+        data = {"version": entry.version, "csrfmiddlewaretoken": self.client.cookies["csrftoken"].value}
+        for i, (line, amount, discount, fee) in enumerate(rows):
             data.update({f"{i}-month": services.iso_month(line.statement.month), f"{i}-amount": amount,
-                         f"{i}-discount": discount, f"{i}-fee": fee})
+                         f"{i}-discount": discount, f"{i}-fee": fee, f"{i}-restore": 1})
+        data["59-fee"] = 100
         self.assertEqual(self.client.post(self.url("schedule", self.card.pk, entry.pk), data).status_code, 302)
+        self.assertEqual(entry.adjustments.get(component=60).amount, 100)
+
+    def test_over_limit_installments_are_rejected(self):
+        data = self.purchase_data(months=61)
+        for payload in (dict(data, preview=1), data):
+            response = self.client.post(self.url("write"), payload)
+            self.assertEqual(response.status_code, 200)
+            self.assertIn("months", response.context["form"].errors)
+            self.assertIn('max="60"', str(response.context["form"]["months"]))
+            self.assertFalse(response.context["preview"])
+        sides = [[(data["left"], data["amount"])], [(data["right"], data["amount"])]]
+        with self.assertRaisesMessage(ValidationError, "할부 개월"):
+            services.record(self.book, self.user, "expense", DAY, "", sides, months=61)
+        self.assertFalse(self.book.entries.exists())
+        self.assertFalse(self.card.statements.exists())
 
     def test_extended_schedule_only_accepts_existing_or_default_month(self):
         for value, valid in [("2126-01", True), ("2126-03", True), ("2126-02", False)]:

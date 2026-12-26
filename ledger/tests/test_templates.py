@@ -225,6 +225,17 @@ class TemplatesTests(LedgerTestCase):
         self.assertFalse(self.book.templates.exists())
         self.assertEqual(self.book.entries.get().amount, 4500)
 
+    def test_template_installment_limit(self):
+        add = self.url("templates_add")
+        data = self.purchase_data(title="할부", months=60)
+        self.assertEqual(self.client.post(add, data).status_code, 302)
+        item = self.book.templates.get()
+        response = self.client.post(self.url("templates_edit", item.pk), dict(data, months=61))
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("months", response.context["form"].errors)
+        item.refresh_from_db()
+        self.assertEqual(item.months, 60)
+
     def test_template_validation_and_partial_load(self):
         add = self.url("templates_add")
         data = self.purchase_data(title="할부", months=3, rate="2.25")

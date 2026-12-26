@@ -85,7 +85,7 @@ STATIC_URL = '/static/'
 STATIC_ROOT = BASE_DIR / 'staticfiles'
 
 # 회차마다 청구월·원금·할인·수수료·복원 여부, 폼 전체에 CSRF와 거래 버전.
-MAX_INSTALLMENTS = 1200
+MAX_INSTALLMENTS = 60
 DATA_UPLOAD_MAX_NUMBER_FIELDS = 5 * MAX_INSTALLMENTS + 2
 
 LOGIN_URL = 'login'

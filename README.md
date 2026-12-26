@@ -229,7 +229,7 @@ uv run manage.py runserver 127.0.0.1:8000
 
 ## GitHub Packages에 이미지 게시
 
-[`.github/workflows/docker.yml`](.github/workflows/docker.yml)이 `ghcr.io/<소유자>/<저장소>:latest` 하나를 관리합니다. 경로는 GitHub 저장소 이름을 소문자로 변환해서 정합니다. 예를 들어 `Owner/Gagyebu`의 이미지 주소는 `ghcr.io/owner/gagyebu:latest`입니다.
+[`.github/workflows/docker.yml`](.github/workflows/docker.yml)이 `ghcr.io/joyfui/gagyebu:latest`를 게시합니다. 포크에서 워크플로를 실행하면 해당 저장소의 소유자와 저장소 이름을 소문자로 변환해 게시 경로를 정합니다.
 
 - **자동 실행** — `main`에 푸시하면 실행합니다. Markdown 파일과 `docs/` 안의 파일만 변경하면 건너뜁니다. 다른 브랜치와 태그 푸시도 제외합니다.
 - **수동 실행** — 기본 브랜치에 워크플로를 등록한 뒤 **Actions → Publish Docker image → Run workflow**에서 `main`을 선택합니다. 코드 변경 없이 다시 빌드할 수 있습니다. 다른 브랜치를 선택하면 작업을 건너뜁니다.
@@ -251,27 +251,28 @@ uv run manage.py runserver 127.0.0.1:8000
 
 ### 최초 실행
 
-GHCR에서 이미지를 받는 서버에는 [compose.yaml](compose.yaml)과 [.env.example](.env.example)을 같은 디렉터리에 복사합니다.
-
-비공개 패키지는 서버에서 `docker login ghcr.io`를 실행합니다. 사용자 이름에는 패키지 읽기 권한이 있는 GitHub 아이디를, 비밀번호에는 `read:packages` 권한을 부여한 개인 액세스 토큰(classic)을 입력합니다. 토큰을 프로젝트 파일에 저장하지 않습니다.
-
-새로 설치할 때는 배포 디렉터리에서 아래와 같이 설정 파일을 준비합니다. 출력된 키는 서버의 `.env`에만 적고 재배포 시 유지합니다.
+기본 이미지는 `ghcr.io/joyfui/gagyebu:latest`입니다. 서버의 빈 배포 디렉터리에서 [compose.yaml](compose.yaml)과 [.env.example](.env.example)을 내려받고 운영용 비밀키를 생성합니다. 출력된 키는 서버의 `.env`에만 적고 재배포 시 유지합니다.
 
 ```sh
 umask 077
+curl -fsSLO https://raw.githubusercontent.com/joyfui/gagyebu/main/compose.yaml
+curl -fsSLO https://raw.githubusercontent.com/joyfui/gagyebu/main/.env.example
 cp -n .env.example .env
 docker run --rm python:3.15-slim-trixie python -c "import secrets; print(secrets.token_urlsafe(64))"
 ```
 
-| `.env` 항목 | 입력값 |
+| `.env` 필수 항목 | 입력값 |
 |---|---|
-| `GAGYEBU_IMAGE` | GHCR 이미지의 소문자 경로. 예시 `ghcr.io/owner/gagyebu`. Compose가 `:latest`를 붙입니다. 직접 빌드할 때만 비워 둡니다. |
 | `DJANGO_ALLOWED_HOSTS` | 프로토콜과 포트를 뺀 단일 도메인. 예시 `ledger.example.com` |
 | `DJANGO_SECRET_KEY` | 위에서 생성한 운영 전용 키 |
 | `PROXY_NETWORK` | 프록시가 참여한 기존 Docker 네트워크의 실제 이름. 위 예시에서는 `gagyebu-proxy` |
 | `FORWARDED_ALLOW_IPS` | 이 네트워크에서 보이는 프록시의 고정 IP. 위 예시에서는 `172.28.50.2`. 여러 주소는 쉼표로 구분합니다. 프록시와 가계부만 연결한 전용 네트워크에서는 해당 CIDR도 가능합니다. |
 
 Compose가 내부 상태 검사용 `127.0.0.1`을 자동으로 추가합니다. `FORWARDED_ALLOW_IPS`는 [Uvicorn이 전달 헤더를 신뢰할 발신 주소](https://uvicorn.dev/settings/#http)입니다. 여기에 관리자 접속 IP, `*` 또는 다른 컨테이너까지 포함하는 공유 대역을 넣지 않습니다. `DJANGO_TRUST_PROXY_SSL`은 켜지 않습니다.
+
+**`GAGYEBU_IMAGE`는 선택 사항입니다.** 생략하거나 비워 두면 기본 이미지를 사용합니다. 다른 이미지를 쓰려면 `.env`에 `GAGYEBU_IMAGE`를 태그 없는 소문자 경로로 지정합니다. Compose가 `:latest`를 붙입니다.
+
+비공개 GHCR 패키지를 사용한다면 서버에서 `docker login ghcr.io`를 실행합니다. 사용자 이름에는 패키지 읽기 권한이 있는 GitHub 아이디를, 비밀번호에는 `read:packages` 권한을 부여한 개인 액세스 토큰(classic)을 입력합니다. 토큰을 프로젝트 파일에 저장하지 않습니다.
 
 > [!IMPORTANT]
 > 기존 장부를 이전할 경우 첫 기동 전에 [기존 SQLite DB 이전 및 복구](#기존-sqlite-db-이전-및-복구) 절차를 진행합니다. 기본 구성은 새 [Docker 볼륨](https://docs.docker.com/engine/storage/volumes/)에 빈 DB를 만들며 호스트의 `db.sqlite3`와 `backups/`는 자동으로 가져오지 않습니다.
@@ -297,7 +298,7 @@ docker compose exec web python manage.py createsuperuser
 
 ### 소스에서 직접 빌드할 때
 
-GitHub 없이 빌드할 때는 프로젝트 전체를 준비합니다. Linux 서버의 `.env`에서 `GAGYEBU_IMAGE`를 비우고 `COMPOSE_FILE=compose.yaml:compose.build.yaml`을 추가합니다. [compose.build.yaml](compose.build.yaml)이 `web`에 로컬 이미지 `localhost/gagyebu:latest`를 사용하도록 지정합니다.
+프로젝트 전체를 준비하고 Linux 서버의 `.env`에 `COMPOSE_FILE=compose.yaml:compose.build.yaml`을 추가합니다. [compose.build.yaml](compose.build.yaml)이 `GAGYEBU_IMAGE` 설정과 관계없이 로컬 이미지 `localhost/gagyebu:latest`를 사용하도록 지정합니다.
 
 ```sh
 docker compose config --quiet
@@ -305,7 +306,7 @@ docker compose build --pull web
 docker compose up -d --wait
 ```
 
-최초 설치 시 운영 설정 검사와 관리자 생성 절차는 위와 같습니다. 로컬 빌드에서 GHCR로 바꾸려면 `.env`에서 `COMPOSE_FILE`을 제거하고 `GAGYEBU_IMAGE`를 설정합니다.
+최초 설치 시 운영 설정 검사와 관리자 생성 절차는 위와 같습니다. GHCR로 전환하려면 `.env`에서 `COMPOSE_FILE`을 제거하고 [이미지 업데이트](#이미지-업데이트) 절차를 따릅니다. 별도로 `GAGYEBU_IMAGE`를 지정했다면 해당 이미지가 선택됩니다.
 
 ### 백업 시각과 보존 정책
 
@@ -356,7 +357,7 @@ current=$(docker inspect --format '{{.Image}}' "$(docker compose ps -q web)") &&
 
 ### 이미지 업데이트
 
-[DB 백업과 이전 이미지 보관](#업데이트-전-백업과-외부-보관)을 마친 뒤 `compose.yaml`이 변경됐다면 해당 파일도 갱신합니다. GHCR 배포는 다음 명령으로 업데이트합니다. 소스에서 직접 빌드하는 서버는 소스를 갱신하고 위의 직접 빌드 절차를 따릅니다.
+[DB 백업과 이전 이미지 보관](#업데이트-전-백업과-외부-보관)을 마친 뒤 `compose.yaml`이 변경됐다면 해당 파일도 갱신합니다. 기존 `GAGYEBU_IMAGE` 값은 기본값보다 우선하므로 `docker compose config --images`로 업데이트할 이미지를 확인합니다. GHCR 배포는 다음 명령으로 업데이트합니다. 소스에서 직접 빌드하는 서버는 소스를 갱신하고 위의 직접 빌드 절차를 따릅니다.
 
 ```sh
 docker compose pull &&
@@ -372,7 +373,7 @@ docker inspect --format '{{ index .Config.Labels "org.opencontainers.image.revis
 
 GHCR 업데이트 후 문제가 생기면 변경 요청을 중단하고 현재 DB와 로그를 별도로 보관합니다. 이전 코드가 현재 DB 구조를 지원하는지 먼저 확인합니다. 호환되지 않으면 [기존 SQLite DB 이전 및 복구](#기존-sqlite-db-이전-및-복구) 절차로 업데이트 직전 사본을 새 볼륨에 복구합니다. 사본을 만든 뒤의 거래는 별도로 대조해야 합니다.
 
-이전 버전의 Compose 파일과 환경 설정을 준비하고 `.env`의 원래 이미지 경로를 기록합니다. 내장 Caddy가 있던 버전으로 돌아간다면 외부 프록시와 80/443 포트가 충돌하지 않도록 조정하고 이전 `Caddyfile`과 `ADMIN_IPS`도 복원합니다. `GAGYEBU_IMAGE=localhost/gagyebu-previous`로 설정한 뒤 실행합니다.
+이전 버전의 Compose 파일과 환경 설정을 준비합니다. 내장 Caddy가 있던 버전으로 돌아간다면 외부 프록시와 80/443 포트가 충돌하지 않도록 조정하고 이전 `Caddyfile`과 `ADMIN_IPS`도 복원합니다. `.env`에 `GAGYEBU_IMAGE`를 지정했다면 기존 값을 기록해 두고, `GAGYEBU_IMAGE=localhost/gagyebu-previous`로 설정한 뒤 실행합니다.
 
 ```sh
 docker compose up -d --pull never --wait
@@ -380,7 +381,7 @@ docker compose exec web python manage.py check --deploy
 docker compose ps
 ```
 
-로그인과 최근 거래, 잔액을 확인합니다. 다시 업데이트할 때는 `.env`의 GHCR 경로를 복원합니다.
+로그인과 최근 거래, 잔액을 확인합니다. 다시 업데이트할 때는 최신 `compose.yaml`을 적용하고 `.env`에서 `GAGYEBU_IMAGE`를 제거해 기본 이미지로 돌아갑니다. 다른 이미지를 사용했다면 기록해 둔 값을 복원합니다.
 
 ### 기존 SQLite DB 이전 및 복구
 

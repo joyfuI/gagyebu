@@ -1,6 +1,6 @@
 services:
   web:
-    image: ${GAGYEBU_IMAGE:-localhost/gagyebu}:latest
+    image: ${GAGYEBU_IMAGE:-ghcr.io/joyfui/gagyebu}:latest
     init: true
     restart: unless-stopped
     environment:

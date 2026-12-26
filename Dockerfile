@@ -10,12 +10,14 @@ ENV PYTHONUNBUFFERED=1 \
 
 COPY pyproject.toml uv.lock ./
 RUN uv sync --locked --no-dev --no-install-project --no-cache --no-python-downloads \
-    && install -d -m 0700 -o 10001 -g 10001 /data /app/backups \
-    && install -d -m 0755 -o 10001 -g 10001 /app/staticfiles
+    && command -v setpriv \
+    && install -d -m 0700 /data /app/backups /app/staticfiles \
+    && mkdir /data/.gagyebu-init /app/backups/.gagyebu-init /app/staticfiles/.gagyebu-init
 
+COPY --chmod=755 run-as-app /usr/local/bin/
 COPY manage.py start.sh ./
 COPY config/ config/
 COPY ledger/ ledger/
 
-USER 10001:10001
+ENTRYPOINT ["/usr/local/bin/run-as-app"]
 CMD ["bash", "start.sh"]

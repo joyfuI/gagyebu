@@ -75,11 +75,12 @@
 - `.github/workflows/docker.yml`은 문서만 바뀐 경우를 제외한 `main` 푸시와 `main` 수동 실행에서 검사·테스트·Compose 기동을 확인한 후 GHCR에 AMD64·ARM64용 `latest` 하나만 게시한다. 소스 커밋은 OCI revision 라벨에 기록한다. 운영 서버는 자동 업데이트하지 않는다. GHCR 업데이트 전 현재 이미지를 서버에 `localhost/gagyebu-previous:latest`로 보관한다. 복귀 시 README에 따라 DB 호환성과 백업을 먼저 확인한다.
 - 단일 Linux 서버에서 `docker compose pull` 후 `docker compose up -d --wait`로 실행한다. `GAGYEBU_IMAGE`를 생략하거나 비우면 `ghcr.io/joyfui/gagyebu:latest`를 사용한다. 다른 이미지를 쓰거나 이전 이미지로 복귀할 때만 `.env`에 태그를 뺀 소문자 경로를 지정한다. 직접 빌드 시 `compose.build.yaml`의 `localhost/gagyebu:latest`가 우선한다. 설정과 이전·복구 절차는 README를 따른다.
 - Compose 서비스는 `web` 하나다. `start.sh`에서 `config.production`으로 마이그레이션과 정적 파일 수집 후 Uvicorn과 백업 스케줄러를 별도 프로세스로 실행한다. `DJANGO_DB_PATH`는 Docker에서 `/data/db.sqlite3`, 미설정 시 기존 프로젝트 루트 경로다. DB와 백업만 각각 `data`, `backups` 볼륨에 유지한다.
+- Compose와 `docker run --env-file .env`에서 `PUID`, `PGID`를 각각 생략하거나 비우면 `10001`을 사용한다. `run-as-app`이 0과 잘못된 ID를 거부하고 이미지에 표시된 초기 디렉터리만 준비한 뒤 지정한 계정으로 전환한다. 기존 DB와 NAS 폴더의 소유권·권한을 변경하지 않는다. `docker exec`와 Compose의 `exec`는 진입점을 거치지 않으므로 관리 명령 앞에 `run-as-app`을 붙인다.
 - 운영 설정에서만 `SecurityMiddleware` 다음에 WhiteNoise를 적용한다. `CompressedManifestStaticFilesStorage`로 압축과 파일명 해시를 적용하고 컨테이너의 `STATIC_ROOT`에서 가계부와 관리자 정적 파일을 제공한다.
 - 호스트 포트를 열지 않는다. Compose에서는 별도 리버스 프록시가 `PROXY_NETWORK` 외부 네트워크에서 `http://gagyebu-web:8000`으로 모든 경로를 전달한다. 프록시에서 HTTPS와 `/admin`, `/admin/` 이하의 IP 제한을 적용하고 Host와 검증한 접속 IP·프로토콜을 전달한다. Uvicorn은 `.env`의 `FORWARDED_ALLOW_IPS`에 지정한 프록시와 Compose가 추가한 상태 검사용 `127.0.0.1`만 신뢰한다.
-- Compose 없이 `docker run`으로 실행하면 프록시와 가계부를 기본 `bridge`에 연결하고 `/data`와 `/app/backups`에 각각 이름 있는 볼륨을 연결한다. `PROXY_NETWORK`와 `GAGYEBU_IMAGE`는 사용하지 않는다. `FORWARDED_ALLOW_IPS`에는 프록시 IP를, 프록시의 전달 대상에는 가계부 IP와 8000 포트를 지정하고 재기동 후 두 IP를 확인한다.
+- Compose 없이 `docker run`으로 실행하면 프록시와 가계부를 기본 `bridge`에 연결하고 `/data`와 `/app/backups`에 각각 이름 있는 볼륨이나 쓰기 가능한 NAS 폴더를 연결한다. `PROXY_NETWORK`와 `GAGYEBU_IMAGE`는 사용하지 않는다. `FORWARDED_ALLOW_IPS`에는 프록시 IP를, 프록시의 전달 대상에는 가계부 IP와 8000 포트를 지정하고 재기동 후 두 IP를 확인한다.
 - 운영 설정에서 `DJANGO_ALLOWED_HOSTS`를 생략하거나 비우면 모든 도메인을 허용한다. 프록시에서 허용한 `Host`만 전달하고 가계부에 직접 접근할 수 있는 컨테이너를 제한한다. 쉼표로 구분한 호스트명을 지정하면 Django에서도 제한한다. Compose 상태 검사는 기본적으로 `localhost`를 사용하고 목록을 지정하면 첫 번째 호스트를 사용한다.
-- `config/backup.py`는 한국 날짜당 `backups/ledger-YYYY-MM-DD.sqlite3` 하나를 관리한다. 시작 시와 매일 03:00에 당일 파일이 없으면 생성한다. 업데이트 전 `docker compose exec -T web python -m config.backup`으로 당일 사본을 갱신하고 외부에도 보관한다.
+- `config/backup.py`는 한국 날짜당 `backups/ledger-YYYY-MM-DD.sqlite3` 하나를 관리한다. 시작 시와 매일 03:00에 당일 파일이 없으면 생성한다. 업데이트 전 `docker compose exec -T web run-as-app python -m config.backup`으로 당일 사본을 갱신하고 외부에도 보관한다.
 - 모든 백업에 동일한 정책을 적용한다. 무결성 검사와 저장 성공 후 최근 7일·4주·12개월의 각 기간별 마지막 사본을 중복 없이 남긴다. 설정은 `BACKUP_TIME`, `BACKUP_KEEP_DAILY`, `BACKUP_KEEP_WEEKLY`, `BACKUP_KEEP_MONTHLY`다. 운영 볼륨을 삭제하지 않는다.
 
 ## 검증
@@ -89,5 +90,5 @@
 - `uv run manage.py makemigrations --check --dry-run`
 - `uv run manage.py test`
 - 운영 환경변수를 설정한 뒤 `uv run manage.py check --deploy --settings=config.production`
-- 배포 설정 변경 시 임시 환경변수와 격리된 외부 네트워크·볼륨으로 `docker compose config --quiet`, 기동, 프록시 헤더 처리, 가계부·관리자 정적 파일의 해시·압축·캐시, 백업과 재기동 후 데이터 유지를 확인한다. 외부 프록시를 거쳐 HTTPS 로그인, 실제 접속 IP와 관리자 IP 제한도 별도로 확인한다.
+- 배포 설정 변경 시 임시 환경변수와 격리된 외부 네트워크·볼륨으로 `docker compose config --quiet`, 기본·사용자 지정 UID/GID의 기동과 파일 소유권, 프록시 헤더 처리, 가계부·관리자 정적 파일의 해시·압축·캐시, 백업과 재기동 후 데이터 유지를 확인한다. 외부 프록시를 거쳐 HTTPS 로그인, 실제 접속 IP와 관리자 IP 제한도 별도로 확인한다.
 - 화면을 변경하면 PC와 모바일 너비에서 키보드 조작, 입력 오류, 빈 목록을 확인한다.

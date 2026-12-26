@@ -64,7 +64,11 @@ jobs:
           trap 'docker compose down && docker network rm "$PROXY_NETWORK"' EXIT
           trap 'docker compose logs --tail=60' ERR
           docker compose up -d --pull never --wait --wait-timeout 120
-          docker compose exec -T web python manage.py check --deploy
+          docker compose exec -T web run-as-app python manage.py check --deploy
+          docker compose exec -T web run-as-app sh -ec '
+            test "$(id -u):$(id -g)" = 10001:10001
+            test "$(stat -c %u:%g /data/db.sqlite3)" = 10001:10001
+          '
           docker run --rm -i --network "$PROXY_NETWORK" --ip "$FORWARDED_ALLOW_IPS" \
             "$GAGYEBU_IMAGE:latest" python - <<'PY'
           import re
@@ -92,15 +96,27 @@ jobs:
           get("/static/ledger/entry.js")
           get("/static/ledger/schedule.js")
           PY
-          docker compose exec -T web sh -ec 'test -s backups/ledger-????-??-??.sqlite3'
-          docker compose exec -T web python manage.py shell -c \
+          docker compose exec -T web run-as-app sh -ec 'test -s backups/ledger-????-??-??.sqlite3'
+          docker compose exec -T web run-as-app python manage.py shell -c \
             'from django.contrib.auth import get_user_model; get_user_model().objects.create_user("ci-volume-check")'
-          snapshot=$(docker compose exec -T web python -m config.backup)
-          before=$(docker compose exec -T web stat -c '%i %y' "$snapshot")
+          snapshot=$(docker compose exec -T web run-as-app python -m config.backup)
+          before=$(docker compose exec -T web run-as-app stat -c '%i %y' "$snapshot")
           docker compose up -d --pull never --force-recreate --wait --wait-timeout 120 web
-          test "$before" = "$(docker compose exec -T web stat -c '%i %y' "$snapshot")"
-          docker compose exec -T web python manage.py shell -c \
+          test "$before" = "$(docker compose exec -T web run-as-app stat -c '%i %y' "$snapshot")"
+          docker compose exec -T web run-as-app python manage.py shell -c \
             'from django.contrib.auth import get_user_model; get_user_model().objects.get(username="ci-volume-check")'
+          docker run --rm -e DJANGO_SECRET_KEY -e PUID=1026 -e PGID=100 \
+            -v /data -v /app/backups "$GAGYEBU_IMAGE:latest" sh -ec '
+              test "$(id -u):$(id -g)" = 1026:100
+              python manage.py migrate --noinput
+              python manage.py collectstatic --noinput --clear
+              snapshot=$(python -m config.backup)
+              for file in /data/db.sqlite3 staticfiles/staticfiles.json "$snapshot"; do
+                test "$(stat -c %u:%g "$file")" = 1026:100
+              done
+            '
+          if docker run --rm -e PUID=0 "$GAGYEBU_IMAGE:latest" true; then exit 1; fi
+          if docker run --rm -e PGID=invalid "$GAGYEBU_IMAGE:latest" true; then exit 1; fi
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io

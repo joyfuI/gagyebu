@@ -3,6 +3,7 @@
 !uv.lock
 !manage.py
 !start.sh
+!run-as-app
 !config/*.py
 !ledger/**/*.py
 !ledger/templates/**/*.html

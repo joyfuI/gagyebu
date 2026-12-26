@@ -40,6 +40,7 @@
   - [Docker Compose로 배포](#docker-compose로-배포)
     - [외부 리버스 프록시 준비](#외부-리버스-프록시-준비)
     - [최초 실행](#최초-실행)
+    - [NAS 실행 계정과 폴더 권한](#nas-실행-계정과-폴더-권한)
     - [소스에서 직접 빌드할 때](#소스에서-직접-빌드할-때)
     - [백업 시각과 보존 정책](#백업-시각과-보존-정책)
     - [업데이트 전 백업과 외부 보관](#업데이트-전-백업과-외부-보관)
@@ -271,6 +272,7 @@ Compose가 내부 상태 검사용 `127.0.0.1`을 자동으로 추가합니다. 
 
 | `.env` 선택 항목 | 설정 방법 |
 |---|---|
+| `PUID`, `PGID` | 가계부를 실행할 사용자 ID와 그룹 ID. 생략하거나 비운 항목은 각각 `10001`입니다. [NAS 실행 계정과 폴더 권한](#nas-실행-계정과-폴더-권한)을 참고하세요. |
 | `DJANGO_ALLOWED_HOSTS` | 생략하거나 비우면 Django는 모든 도메인을 허용합니다. Django에서도 제한하려면 프로토콜과 포트를 뺀 호스트명을 쉼표로 구분합니다. 예시 `ledger.example.com,book.example.com` |
 | `GAGYEBU_IMAGE` | 생략하거나 비우면 기본 이미지를 사용합니다. 다른 이미지를 쓰려면 태그 없는 소문자 경로를 지정합니다. Compose가 `:latest`를 붙입니다. |
 
@@ -285,8 +287,8 @@ Compose가 내부 상태 검사용 `127.0.0.1`을 자동으로 추가합니다. 
 docker compose config --quiet
 docker compose pull
 docker compose up -d --wait
-docker compose exec web python manage.py check --deploy
-docker compose exec web python manage.py createsuperuser
+docker compose exec web run-as-app python manage.py check --deploy
+docker compose exec web run-as-app python manage.py createsuperuser
 ```
 
 기존 관리자 계정이 있으면 마지막 명령은 생략합니다. 기본 HSTS 정책에서는 `check --deploy`에 W005, W021 경고가 남습니다.
@@ -297,9 +299,52 @@ docker compose exec web python manage.py createsuperuser
 - 허용한 IP에서 `https://내도메인/admin/`으로 접속해 사용자·장부·참여자를 등록합니다. 허용하지 않은 IP에서는 `/admin`, `/admin/`, `/admin/login/`이 모두 403이어야 합니다.
 - 일반 로그인과 로그아웃, 장부 권한, 가계부와 관리자 화면의 CSS·JS를 확인합니다. HTTPS 전환이 반복되거나 로그인 실패가 프록시 IP로 집계되면 프록시의 실제 주소와 `FORWARDED_ALLOW_IPS`, 전달 헤더를 확인합니다.
 
-`web`은 UID 10001로 마이그레이션과 정적 파일 수집 후 Uvicorn과 백업 스케줄러를 실행합니다. `data` 볼륨의 `/data/db.sqlite3`에 기록하고 `backups` 볼륨의 `/app/backups/`에 백업합니다.
+`web`은 지정한 계정으로 마이그레이션과 정적 파일 수집 후 Uvicorn과 백업 스케줄러를 실행합니다. `data` 볼륨의 `/data/db.sqlite3`에 기록하고 `backups` 볼륨의 `/app/backups/`에 백업합니다.
 
 운영 설정에서는 [WhiteNoise](https://whitenoise.readthedocs.io/en/stable/django.html)가 컨테이너의 `/app/staticfiles/`에서 정적 파일을 제공합니다. 기동 시 `collectstatic`으로 파일명에 해시를 붙이고 압축본을 생성합니다. 정적 파일용 공유 볼륨은 필요 없습니다. Uvicorn에서 [동기식 파일을 ASGI로 전송](https://docs.djangoproject.com/en/6.1/ref/request-response/#fileresponse-objects)할 때 파일 전체를 읽으므로 `StreamingHttpResponse must consume synchronous iterators` 경고가 나타날 수 있습니다.
+
+### NAS 실행 계정과 폴더 권한
+
+Compose와 `docker run --env-file .env` 모두 같은 설정을 사용합니다. 새 Docker 볼륨은 기본값 `10001:10001`로 사용할 수 있습니다. NAS 폴더를 직접 연결한다면 해당 폴더에 쓰기 권한이 있는 계정을 선택합니다.
+
+**1. NAS에서 계정과 파일 소유자를 확인합니다.** 해당 계정으로 SSH에 로그인한 뒤 `sudo` 없이 실행합니다. 다른 계정을 쓰려면 `id -u 계정명`, `id -g 계정명`으로 조회합니다.
+
+```sh
+id -u
+id -g
+ls -ldn /volume1/docker/gagyebu/data /volume1/docker/gagyebu/data/db.sqlite3 /volume1/docker/gagyebu/backups
+```
+
+경로는 실제 NAS 경로로 바꿉니다. 새 설치라면 아직 없는 DB 파일은 제외합니다. 두 `id` 명령의 결과가 각각 `1026`, `100`이면 배포 디렉터리의 `.env`에 다음을 추가합니다.
+
+```dotenv
+PUID=1026
+PGID=100
+```
+
+각 값은 앞에 0을 붙이지 않은 1부터 2147483647까지의 십진 정수입니다. `0`(root)은 사용할 수 없습니다. 컨테이너에서는 지정한 그룹만 사용하며 NAS 계정의 보조 그룹은 상속하지 않습니다.
+
+**2. 마운트와 쓰기 권한을 확인합니다.** 기존 컨테이너가 있다면 아래 명령으로 실제 경로와 읽기·쓰기 설정을 확인합니다. Compose에서는 `gagyebu` 대신 `"$(docker compose ps -q web)"`을 사용합니다.
+
+```sh
+docker inspect gagyebu --format '{{range .Mounts}}{{println .Source "->" .Destination "RW=" .RW}}{{end}}'
+docker exec gagyebu stat -c '%u:%g %a %n' /data /data/db.sqlite3 /app/backups
+```
+
+- `/data`와 `/app/backups`가 모두 `RW=true`여야 합니다. 지정한 계정에 두 폴더의 읽기·쓰기·탐색 권한과 기존 `db.sqlite3`의 읽기·쓰기 권한을 부여합니다. SQLite는 DB 옆에 저널 파일을 생성합니다.
+- **소유자가 일치해도 권한이 `555`이면 쓸 수 없습니다.** [시놀로지 NAS](https://kb.synology.com/ko-kr/DSM/tutorial/Docker_container_cant_access_the_folder_or_file)에서는 Container Manager의 볼륨 설정과 File Station의 폴더·파일 권한을 모두 확인합니다. 가계부 전용 경로에 필요한 권한만 부여합니다.
+- 이미지는 새 Docker 볼륨을 초기화하며 기존 데이터와 직접 연결한 NAS 폴더의 소유권이나 권한은 변경하지 않습니다. 기존 설치의 ID를 바꾸기 전에는 원본과 백업을 따로 보관하고 새 계정의 접근 권한을 먼저 준비합니다. 현재 백업도 권한 오류로 실패한다면 컨테이너와 다른 DB 사용 프로세스를 중지하고 데이터 폴더 전체를 별도로 보관합니다.
+- DB 파일이나 상위 폴더의 권한이 부족하면 기동 로그에 해당 경로를 남기고 종료합니다. 백업 폴더만 문제라면 웹 서비스는 실행되고 스케줄러가 백업을 재시도합니다.
+
+**3. 새 이미지로 컨테이너를 다시 만듭니다.** Compose는 최신 `compose.yaml`로 [이미지 업데이트](#이미지-업데이트)를 진행합니다. `docker run`은 [기존 마운트를 유지해 다시 실행](#compose-없이-docker-run으로-배포)합니다. `docker restart`만으로는 변경한 `.env`가 반영되지 않습니다.
+
+이미지 시작 시 [run-as-app](run-as-app)이 초기 폴더를 준비하고 실행 계정으로 전환합니다. `docker exec`는 이 절차를 건너뛰므로 관리 명령 앞에 `run-as-app`을 붙여야 root 소유의 파일이 생기는 것을 막을 수 있습니다. 기동 로그의 UID·GID와 아래 명령의 결과가 일치하는지 확인합니다.
+
+```sh
+docker compose exec web run-as-app id
+# Compose 없이 실행한 경우
+docker exec gagyebu run-as-app id
+```
 
 ### 소스에서 직접 빌드할 때
 
@@ -332,12 +377,12 @@ docker compose up -d --wait
 
 ### 업데이트 전 백업과 외부 보관
 
-업데이트 전에는 변경 요청을 중단하고 현재 버전으로 백업합니다. 아래 명령은 검사를 통과한 사본을 호스트로 한 부 복사합니다. 실패하면 업데이트 전에 원인을 확인합니다.
+업데이트 전에는 변경 요청을 중단하고 현재 버전으로 백업합니다. 아래 명령은 검사를 통과한 사본을 호스트로 한 부 복사합니다. `PUID` 지원 전 이미지에서는 `run-as-app`을 빼고 실행합니다. 실패하면 업데이트 전에 원인을 확인합니다.
 
 ```sh
 umask 077
 mkdir -p backups
-snapshot=$(docker compose exec -T web python -m config.backup) &&
+snapshot=$(docker compose exec -T web run-as-app python -m config.backup) &&
   docker compose cp "web:/app/$snapshot" ./backups/
 ```
 
@@ -360,7 +405,7 @@ current=$(docker inspect --format '{{.Image}}' "$(docker compose ps -q web)") &&
 ```sh
 docker compose pull &&
   docker compose up -d --wait &&
-  docker compose exec web python manage.py check --deploy
+  docker compose exec web run-as-app python manage.py check --deploy
 docker compose ps
 docker inspect --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}' "$(docker compose ps -q web)"
 ```
@@ -371,11 +416,11 @@ docker inspect --format '{{ index .Config.Labels "org.opencontainers.image.revis
 
 GHCR 업데이트 후 문제가 생기면 변경 요청을 중단하고 현재 DB와 로그를 별도로 보관합니다. 이전 코드가 현재 DB 구조를 지원하는지 먼저 확인합니다. 호환되지 않으면 [기존 SQLite DB 이전 및 복구](#기존-sqlite-db-이전-및-복구) 절차로 업데이트 직전 사본을 새 볼륨에 복구합니다. 사본을 만든 뒤의 거래는 별도로 대조해야 합니다.
 
-이전 버전의 Compose 파일과 환경 설정을 준비합니다. `DJANGO_ALLOWED_HOSTS`가 필수인 버전으로 돌아가면 현재 도메인을 다시 지정합니다. `.env`에 `GAGYEBU_IMAGE`를 지정했다면 기존 값을 기록해 두고, `GAGYEBU_IMAGE=localhost/gagyebu-previous`로 설정한 뒤 실행합니다.
+이전 버전의 Compose 파일과 환경 설정을 준비합니다. `PUID` 지원 전 버전으로 돌아가면 `10001:10001`의 데이터·백업 접근 권한을 확인하고 아래 명령에서 `run-as-app`을 뺍니다. `DJANGO_ALLOWED_HOSTS`가 필수인 버전으로 돌아가면 현재 도메인을 다시 지정합니다. `.env`에 `GAGYEBU_IMAGE`를 지정했다면 기존 값을 기록해 두고, `GAGYEBU_IMAGE=localhost/gagyebu-previous`로 설정한 뒤 실행합니다.
 
 ```sh
 docker compose up -d --pull never --wait
-docker compose exec web python manage.py check --deploy
+docker compose exec web run-as-app python manage.py check --deploy
 docker compose ps
 ```
 
@@ -413,9 +458,13 @@ DJANGO_SECRET_KEY=생성한_비밀키
 FORWARDED_ALLOW_IPS=172.17.0.2
 ```
 
+NAS 폴더를 직접 연결한다면 [NAS 실행 계정과 폴더 권한](#nas-실행-계정과-폴더-권한)을 확인하고 같은 `.env`에 `PUID`, `PGID`를 추가합니다. 생략하거나 비운 값은 각각 `10001`입니다. 실행 명령의 `--env-file .env`가 두 값을 전달하므로 `--user`는 지정하지 않습니다.
+
 `DJANGO_ALLOWED_HOSTS`를 생략하면 모든 도메인을 허용합니다. Django에서도 제한하려면 허용할 호스트명을 쉼표로 구분해 추가합니다. [백업 시각과 보존 정책](#백업-시각과-보존-정책)도 같은 파일에서 설정할 수 있습니다.
 
 **2. 호스트 포트를 공개하지 않고 실행합니다.** 새 설치에서는 DB와 백업용 볼륨이 자동으로 생성됩니다. 기존 장부를 사용한다면 백업 후 `docker volume ls`로 실제 볼륨 이름을 확인해 아래 두 이름을 교체합니다. 같은 DB를 사용하는 기존 컨테이너는 먼저 중지합니다.
+
+NAS의 기존 폴더를 유지하려면 아래의 두 `-v` 옵션을 `--mount type=bind,src=/volume1/docker/gagyebu/data,dst=/data`와 `--mount type=bind,src=/volume1/docker/gagyebu/backups,dst=/app/backups`로 바꿉니다. `src`에 실제 경로를 지정하고 기존 DB가 `data/db.sqlite3`에 있는지 확인합니다. 새 볼륨을 연결하면 빈 장부로 시작합니다.
 
 ```sh
 docker pull ghcr.io/joyfui/gagyebu:latest
@@ -430,8 +479,8 @@ docker inspect --format '{{.NetworkSettings.Networks.bridge.IPAddress}}' gagyebu
 **3. 프록시와 관리자를 설정합니다.** 마지막 명령에서 확인한 **가계부 IP**가 `172.17.0.3`이라면 프록시에서 `/static/`을 포함한 모든 경로를 `http://172.17.0.3:8000`으로 전달합니다. [외부 리버스 프록시 준비](#외부-리버스-프록시-준비)의 HTTPS, 허용 도메인과 전달 헤더, 관리자 IP 제한을 적용합니다. Uvicorn이 기동한 뒤 아래 명령을 실행합니다. 기존 관리자 계정이 있으면 두 번째 명령은 생략합니다.
 
 ```sh
-docker exec gagyebu python manage.py check --deploy
-docker exec -it gagyebu python manage.py createsuperuser
+docker exec gagyebu run-as-app python manage.py check --deploy
+docker exec -it gagyebu run-as-app python manage.py createsuperuser
 ```
 
 실제 도메인에서 로그인과 정적 파일을 확인하고 허용하지 않은 IP에서 `/admin/`이 403인지 확인합니다.
@@ -441,7 +490,7 @@ docker exec -it gagyebu python manage.py createsuperuser
 - 가계부 IP가 바뀌면 프록시의 전달 주소를 수정합니다.
 - 프록시 IP가 바뀌면 `.env`의 `FORWARDED_ALLOW_IPS`를 갱신하고 가계부 컨테이너를 다시 만듭니다.
 
-`.env` 변경은 `docker restart`만으로 반영되지 않습니다. `docker exec gagyebu python -m config.backup`으로 백업하고 두 볼륨을 확인한 뒤 `docker stop gagyebu && docker rm gagyebu`로 컨테이너만 제거합니다. 같은 볼륨 이름으로 2단계의 `docker run`부터 다시 실행합니다.
+`.env` 변경은 `docker restart`만으로 반영되지 않습니다. `docker exec gagyebu run-as-app python -m config.backup`으로 백업합니다. `PUID` 지원 전 이미지에서는 `run-as-app`을 뺍니다. 백업 성공과 두 마운트의 실제 경로를 확인한 뒤 `docker stop gagyebu && docker rm gagyebu`로 컨테이너만 제거합니다. 2단계에서 기존 볼륨 이름 또는 NAS 폴더 경로와 프록시 연결 설정을 그대로 사용합니다.
 
 ## Docker 없이 운영할 때
 

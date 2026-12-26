@@ -1,0 +1,22 @@
+#!/bin/bash
+set -eu
+
+PUID=${PUID:-10001}
+PGID=${PGID:-10001}
+for name in PUID PGID; do
+    value=${!name}
+    if [[ ! $value =~ ^[1-9][0-9]{0,9}$ ]] || (( value > 2147483647 )); then
+        echo "$name 값은 1부터 2147483647까지의 정수여야 합니다." >&2
+        exit 1
+    fi
+done
+
+# 이미지와 새 Docker 볼륨에만 있는 표시를 사용해 NAS 폴더의 소유권을 보존한다.
+for dir in /data /app/backups /app/staticfiles; do
+    if [[ -d $dir/.gagyebu-init ]]; then
+        chown "$PUID:$PGID" "$dir"
+        rmdir "$dir/.gagyebu-init"
+    fi
+done
+
+exec setpriv --reuid "$PUID" --regid "$PGID" --clear-groups --no-new-privs -- "$@"

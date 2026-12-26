@@ -5,7 +5,7 @@ services:
     restart: unless-stopped
     environment:
       DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:?Set DJANGO_SECRET_KEY in .env}
-      DJANGO_ALLOWED_HOSTS: ${DJANGO_ALLOWED_HOSTS:?Set a single hostname in .env}
+      DJANGO_ALLOWED_HOSTS: "${DJANGO_ALLOWED_HOSTS:-}"
       FORWARDED_ALLOW_IPS: "127.0.0.1,${FORWARDED_ALLOW_IPS:?Set trusted proxy IPs in .env}"
       BACKUP_TIME: "${BACKUP_TIME:-03:00}"
       BACKUP_KEEP_DAILY: "${BACKUP_KEEP_DAILY:-7}"
@@ -24,10 +24,12 @@ services:
         - python
         - -c
         - |
-          import http.client, os
+          import http.client
+          from config.production import ALLOWED_HOSTS
+          host = ALLOWED_HOSTS[0].removeprefix(".")
           conn = http.client.HTTPConnection("127.0.0.1", 8000, timeout=3)
           conn.request("GET", "/login/", headers={
-              "Host": os.environ["DJANGO_ALLOWED_HOSTS"], "X-Forwarded-Proto": "https",
+              "Host": "localhost" if host == "*" else host, "X-Forwarded-Proto": "https",
           })
           raise SystemExit(0 if conn.getresponse().status == 200 else 1)
       interval: 15s

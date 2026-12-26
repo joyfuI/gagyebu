@@ -3,11 +3,32 @@ import sqlite3
 from contextlib import closing
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
+from runpy import run_module
 from tempfile import TemporaryDirectory
 from unittest import TestCase
 from unittest.mock import patch
 
+from django.core.exceptions import ImproperlyConfigured
+
 from .backup import SEOUL, BackupPolicy, backup_database
+
+
+class ProductionSettingsTests(TestCase):
+    def test_allowed_hosts(self):
+        with patch.dict(os.environ, {"DJANGO_SECRET_KEY": "abcde12345" * 6}, clear=True):
+            self.assertEqual(run_module("config.production")["ALLOWED_HOSTS"], ["*"])
+            for value, expected in [
+                ("", ["*"]), ("  ", ["*"]),
+                ("one.test", ["one.test"]),
+                (" one.test, , two.test ", ["one.test", "two.test"]),
+            ]:
+                with self.subTest(value=value):
+                    os.environ["DJANGO_ALLOWED_HOSTS"] = value
+                    self.assertEqual(run_module("config.production")["ALLOWED_HOSTS"], expected)
+            for value in [",", "*", "one.test,*"]:
+                with self.subTest(value=value), self.assertRaises(ImproperlyConfigured):
+                    os.environ["DJANGO_ALLOWED_HOSTS"] = value
+                    run_module("config.production")
 
 
 class BackupPolicyTests(TestCase):

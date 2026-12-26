@@ -52,7 +52,6 @@ jobs:
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - name: 게시 전 Compose 기동 검사
         env:
-          DJANGO_ALLOWED_HOSTS: localhost
           PROXY_NETWORK: gagyebu-ci-proxy
           FORWARDED_ALLOW_IPS: 192.0.2.6
           COMPOSE_PROJECT_NAME: gagyebu-ci
@@ -74,7 +73,7 @@ jobs:
           conn = HTTPConnection("gagyebu-web", 8000, timeout=10)
           def get(path, encoding="identity"):
               conn.request("GET", path, headers={
-                  "Host": "localhost", "X-Forwarded-Proto": "https", "Accept-Encoding": encoding,
+                  "Host": "ledger.example.com", "X-Forwarded-Proto": "https", "Accept-Encoding": encoding,
               })
               response = conn.getresponse()
               body = response.read()

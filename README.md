@@ -43,10 +43,10 @@
     - [소스에서 직접 빌드할 때](#소스에서-직접-빌드할-때)
     - [백업 시각과 보존 정책](#백업-시각과-보존-정책)
     - [업데이트 전 백업과 외부 보관](#업데이트-전-백업과-외부-보관)
-    - [기존 Caddy 구성에서 전환](#기존-caddy-구성에서-전환)
     - [이미지 업데이트](#이미지-업데이트)
     - [이전 이미지로 복귀](#이전-이미지로-복귀)
     - [기존 SQLite DB 이전 및 복구](#기존-sqlite-db-이전-및-복구)
+  - [Compose 없이 docker run으로 배포](#compose-없이-docker-run으로-배포)
   - [Docker 없이 운영할 때](#docker-없이-운영할-때)
   - [SQLite 백업과 복구](#sqlite-백업과-복구)
 - 개발
@@ -240,13 +240,13 @@ uv run manage.py runserver 127.0.0.1:8000
 
 ## Docker Compose로 배포
 
-로컬 디스크가 있는 단일 Linux 서버에서 Docker Engine과 Compose 플러그인을 사용합니다. 이 프로젝트는 `web` 컨테이너 하나를 실행하며 호스트에 포트를 공개하지 않습니다. 같은 서버의 별도 리버스 프록시 컨테이너가 HTTPS와 관리자 접근 제한을 담당합니다. 기존 설치는 [기존 Caddy 구성에서 전환](#기존-caddy-구성에서-전환)을 먼저 확인합니다.
+로컬 디스크가 있는 단일 Linux 서버에서 Docker Engine과 Compose 플러그인을 사용합니다. 이 프로젝트는 `web` 컨테이너 하나를 실행하며 호스트에 포트를 공개하지 않습니다. 같은 서버의 별도 리버스 프록시 컨테이너가 허용 도메인, HTTPS와 관리자 접근 제한을 관리합니다.
 
 ### 외부 리버스 프록시 준비
 
 1. 프록시와 가계부를 연결할 [Docker 외부 네트워크](https://docs.docker.com/compose/how-tos/networking/#connecting-multiple-compose-projects)를 준비합니다. 기존 네트워크를 사용하거나, 전용으로 만들려면 서버의 다른 네트워크와 겹치지 않는 대역을 선택합니다. 예를 들어 `docker network create --subnet 172.28.50.0/29 gagyebu-proxy`로 만든 뒤 프록시 쪽 Compose에서 이 네트워크에 프록시의 고정 IP를 `172.28.50.2`로 지정합니다.
-2. 프록시에서 단일 도메인의 인증서 발급·갱신과 HTTP에서 HTTPS로의 전환을 설정합니다. `/static/`을 포함한 모든 경로의 전달 대상은 `http://gagyebu-web:8000`입니다. `gagyebu-web`은 이 네트워크에서 사용하는 별칭입니다.
-3. 프록시에서 허용한 도메인의 원래 `Host`를 유지합니다. 외부에서 보낸 전달 헤더를 제거하고 검증한 접속 IP로 `X-Forwarded-For`, HTTPS 요청에는 `X-Forwarded-Proto: https`를 설정합니다. 로그에 요청 헤더나 검색어를 포함한 전체 URL을 남기지 않습니다.
+2. **프록시에서 허용하지 않은 `Host`는 차단합니다.** 허용한 도메인에 대해 인증서 발급·갱신과 HTTP에서 HTTPS로의 전환을 설정합니다. `/static/`을 포함한 모든 경로를 `http://gagyebu-web:8000`으로 전달합니다. 신뢰할 수 있는 컨테이너만 이 주소에 직접 접근할 수 있도록 네트워크를 구성합니다.
+3. 프록시에서 원래 `Host`를 유지합니다. 외부에서 보낸 전달 헤더를 제거하고 검증한 접속 IP로 `X-Forwarded-For`, HTTPS 요청에는 `X-Forwarded-Proto: https`를 설정합니다. 로그에 요청 헤더나 검색어를 포함한 전체 URL을 남기지 않습니다.
 4. **외부에 공개하기 전에** 프록시에서 `/admin`과 `/admin/` 이하 전체를 관리자 IP 또는 VPN 대역에만 허용하고 나머지는 403으로 차단합니다. 이 제한이 없으면 Django의 스태프 인증만 적용됩니다.
 
 ### 최초 실행
@@ -263,14 +263,18 @@ docker run --rm python:3.15-slim-trixie python -c "import secrets; print(secrets
 
 | `.env` 필수 항목 | 입력값 |
 |---|---|
-| `DJANGO_ALLOWED_HOSTS` | 프로토콜과 포트를 뺀 단일 도메인. 예시 `ledger.example.com` |
 | `DJANGO_SECRET_KEY` | 위에서 생성한 운영 전용 키 |
 | `PROXY_NETWORK` | 프록시가 참여한 기존 Docker 네트워크의 실제 이름. 위 예시에서는 `gagyebu-proxy` |
 | `FORWARDED_ALLOW_IPS` | 이 네트워크에서 보이는 프록시의 고정 IP. 위 예시에서는 `172.28.50.2`. 여러 주소는 쉼표로 구분합니다. 프록시와 가계부만 연결한 전용 네트워크에서는 해당 CIDR도 가능합니다. |
 
 Compose가 내부 상태 검사용 `127.0.0.1`을 자동으로 추가합니다. `FORWARDED_ALLOW_IPS`는 [Uvicorn이 전달 헤더를 신뢰할 발신 주소](https://uvicorn.dev/settings/#http)입니다. 여기에 관리자 접속 IP, `*` 또는 다른 컨테이너까지 포함하는 공유 대역을 넣지 않습니다. `DJANGO_TRUST_PROXY_SSL`은 켜지 않습니다.
 
-**`GAGYEBU_IMAGE`는 선택 사항입니다.** 생략하거나 비워 두면 기본 이미지를 사용합니다. 다른 이미지를 쓰려면 `.env`에 `GAGYEBU_IMAGE`를 태그 없는 소문자 경로로 지정합니다. Compose가 `:latest`를 붙입니다.
+| `.env` 선택 항목 | 설정 방법 |
+|---|---|
+| `DJANGO_ALLOWED_HOSTS` | 생략하거나 비우면 Django는 모든 도메인을 허용합니다. Django에서도 제한하려면 프로토콜과 포트를 뺀 호스트명을 쉼표로 구분합니다. 예시 `ledger.example.com,book.example.com` |
+| `GAGYEBU_IMAGE` | 생략하거나 비우면 기본 이미지를 사용합니다. 다른 이미지를 쓰려면 태그 없는 소문자 경로를 지정합니다. Compose가 `:latest`를 붙입니다. |
+
+기존 설치에서는 프록시의 `Host` 차단 규칙을 확인하고 [이미지와 Compose 파일을 업데이트](#이미지-업데이트)한 뒤 `.env`에서 `DJANGO_ALLOWED_HOSTS`를 제거할 수 있습니다. `docker compose up -d --wait`로 반영하면 이후에는 도메인이 바뀌어도 가계부 설정을 변경할 필요가 없습니다.
 
 비공개 GHCR 패키지를 사용한다면 서버에서 `docker login ghcr.io`를 실행합니다. 사용자 이름에는 패키지 읽기 권한이 있는 GitHub 아이디를, 비밀번호에는 `read:packages` 권한을 부여한 개인 액세스 토큰(classic)을 입력합니다. 토큰을 프로젝트 파일에 저장하지 않습니다.
 
@@ -287,8 +291,9 @@ docker compose exec web python manage.py createsuperuser
 
 기존 관리자 계정이 있으면 마지막 명령은 생략합니다. 기본 HSTS 정책에서는 `check --deploy`에 W005, W021 경고가 남습니다.
 
-상태 검사는 컨테이너 내부에서 실행합니다. 실제 도메인에서는 다음을 별도로 확인합니다.
+컨테이너 내부 상태 검사는 기본적으로 `localhost`를 사용하며 `DJANGO_ALLOWED_HOSTS`를 지정하면 첫 번째 호스트를 사용합니다. 외부 프록시를 통해 다음을 별도로 확인합니다.
 
+- 허용하지 않은 도메인의 요청은 프록시가 가계부에 전달하지 않아야 합니다.
 - 허용한 IP에서 `https://내도메인/admin/`으로 접속해 사용자·장부·참여자를 등록합니다. 허용하지 않은 IP에서는 `/admin`, `/admin/`, `/admin/login/`이 모두 403이어야 합니다.
 - 일반 로그인과 로그아웃, 장부 권한, 가계부와 관리자 화면의 CSS·JS를 확인합니다. HTTPS 전환이 반복되거나 로그인 실패가 프록시 IP로 집계되면 프록시의 실제 주소와 `FORWARDED_ALLOW_IPS`, 전달 헤더를 확인합니다.
 
@@ -348,13 +353,6 @@ current=$(docker inspect --format '{{.Image}}' "$(docker compose ps -q web)") &&
   docker image tag "$current" localhost/gagyebu-previous:latest
 ```
 
-### 기존 Caddy 구성에서 전환
-
-1. [외부 리버스 프록시](#외부-리버스-프록시-준비)를 준비합니다. 기존 `ADMIN_IPS`의 허용 범위를 프록시로 옮깁니다. 같은 80/443 포트를 사용한다면 기존 Caddy를 중지한 뒤 새 프록시에서 엽니다.
-2. 변경 요청을 중단하고 [DB 백업과 이전 이미지 보관](#업데이트-전-백업과-외부-보관)을 마칩니다. 기존 Compose 파일과 `Caddyfile`, `.env`도 안전하게 보관합니다.
-3. **기존 Compose 파일로** `docker compose down`을 실행해 이전 컨테이너와 전용 네트워크를 정리합니다. `-v`를 붙이지 않습니다. 복귀에 필요한 인증서와 정적 파일 볼륨도 남겨 둡니다.
-4. 디렉터리, Compose 프로젝트 이름, 비밀키를 유지하고 새 `compose.yaml`을 적용합니다. `.env`에 `PROXY_NETWORK`와 `FORWARDED_ALLOW_IPS`를 추가하고 `ADMIN_IPS`를 제거합니다. [최초 실행](#최초-실행)의 설정 검사부터 진행해 기존 장부와 백업, HTTPS 로그인과 관리자 접근 제한을 확인합니다. 직접 빌드한다면 [소스 빌드 절차](#소스에서-직접-빌드할-때)를 따릅니다.
-
 ### 이미지 업데이트
 
 [DB 백업과 이전 이미지 보관](#업데이트-전-백업과-외부-보관)을 마친 뒤 `compose.yaml`이 변경됐다면 해당 파일도 갱신합니다. 기존 `GAGYEBU_IMAGE` 값은 기본값보다 우선하므로 `docker compose config --images`로 업데이트할 이미지를 확인합니다. GHCR 배포는 다음 명령으로 업데이트합니다. 소스에서 직접 빌드하는 서버는 소스를 갱신하고 위의 직접 빌드 절차를 따릅니다.
@@ -373,7 +371,7 @@ docker inspect --format '{{ index .Config.Labels "org.opencontainers.image.revis
 
 GHCR 업데이트 후 문제가 생기면 변경 요청을 중단하고 현재 DB와 로그를 별도로 보관합니다. 이전 코드가 현재 DB 구조를 지원하는지 먼저 확인합니다. 호환되지 않으면 [기존 SQLite DB 이전 및 복구](#기존-sqlite-db-이전-및-복구) 절차로 업데이트 직전 사본을 새 볼륨에 복구합니다. 사본을 만든 뒤의 거래는 별도로 대조해야 합니다.
 
-이전 버전의 Compose 파일과 환경 설정을 준비합니다. 내장 Caddy가 있던 버전으로 돌아간다면 외부 프록시와 80/443 포트가 충돌하지 않도록 조정하고 이전 `Caddyfile`과 `ADMIN_IPS`도 복원합니다. `.env`에 `GAGYEBU_IMAGE`를 지정했다면 기존 값을 기록해 두고, `GAGYEBU_IMAGE=localhost/gagyebu-previous`로 설정한 뒤 실행합니다.
+이전 버전의 Compose 파일과 환경 설정을 준비합니다. `DJANGO_ALLOWED_HOSTS`가 필수인 버전으로 돌아가면 현재 도메인을 다시 지정합니다. `.env`에 `GAGYEBU_IMAGE`를 지정했다면 기존 값을 기록해 두고, `GAGYEBU_IMAGE=localhost/gagyebu-previous`로 설정한 뒤 실행합니다.
 
 ```sh
 docker compose up -d --pull never --wait
@@ -394,6 +392,57 @@ docker compose run --rm --no-deps -T web sh -ec 'test -z "$(ls -A /data)"; umask
 
 직접 빌드하는 서버에서는 첫 줄을 `docker compose build web`으로 바꿉니다. 복구 시에는 외부 프록시에서 접근을 차단한 상태로 `docker compose run --rm --no-deps web python manage.py migrate --noinput` 후 `docker compose run --rm --no-deps web python manage.py shell -c "from django.contrib.sessions.models import Session; Session.objects.all().delete()"`로 복구한 세션을 무효화합니다. 최초 실행 절차를 진행하고 사용자·장부·최근 거래와 잔액을 검증한 후 사용을 재개합니다.
 
+## Compose 없이 docker run으로 배포
+
+같은 Linux 서버의 리버스 프록시가 Docker의 [기본 `bridge` 네트워크](https://docs.docker.com/engine/network/drivers/bridge/)를 사용할 때의 예시입니다. 별도 네트워크를 만들거나 `PROXY_NETWORK`, `GAGYEBU_IMAGE`를 설정할 필요가 없습니다. 기본 `bridge`에서는 컨테이너끼리 IP로 연결합니다.
+
+> [!WARNING]
+> 같은 `bridge`의 다른 컨테이너도 가계부에 직접 접근할 수 있습니다. 신뢰할 수 없는 컨테이너와 네트워크를 공유한다면 [전용 네트워크를 사용하는 Compose 배포](#외부-리버스-프록시-준비)를 권장합니다.
+
+**1. 프록시 IP와 비밀키를 준비합니다.** `reverse-proxy`를 실행 중인 프록시 컨테이너 이름으로 바꿉니다. 첫 명령에서 IP가 나오지 않으면 프록시가 기본 `bridge`에 연결되어 있는지 확인합니다. 두 번째 명령은 새 설치에서만 실행합니다.
+
+```sh
+docker inspect --format '{{.NetworkSettings.Networks.bridge.IPAddress}}' reverse-proxy
+docker run --rm python:3.15-slim-trixie python -c "import secrets; print(secrets.token_urlsafe(64))"
+```
+
+배포 디렉터리에 권한이 `600`인 `.env`를 만들고 두 값을 입력합니다. 아래 `172.17.0.2`는 **프록시 IP** 예시입니다. `FORWARDED_ALLOW_IPS`에 `*`나 `bridge` 대역 전체를 지정하지 않습니다. 비밀키는 재배포 시에도 유지합니다.
+
+```dotenv
+DJANGO_SECRET_KEY=생성한_비밀키
+FORWARDED_ALLOW_IPS=172.17.0.2
+```
+
+`DJANGO_ALLOWED_HOSTS`를 생략하면 모든 도메인을 허용합니다. Django에서도 제한하려면 허용할 호스트명을 쉼표로 구분해 추가합니다. [백업 시각과 보존 정책](#백업-시각과-보존-정책)도 같은 파일에서 설정할 수 있습니다.
+
+**2. 호스트 포트를 공개하지 않고 실행합니다.** 새 설치에서는 DB와 백업용 볼륨이 자동으로 생성됩니다. 기존 장부를 사용한다면 백업 후 `docker volume ls`로 실제 볼륨 이름을 확인해 아래 두 이름을 교체합니다. 같은 DB를 사용하는 기존 컨테이너는 먼저 중지합니다.
+
+```sh
+docker pull ghcr.io/joyfui/gagyebu:latest
+docker run -d --name gagyebu --init --restart unless-stopped \
+  --network bridge --env-file .env \
+  -v gagyebu-data:/data -v gagyebu-backups:/app/backups \
+  ghcr.io/joyfui/gagyebu:latest
+docker logs --tail 50 gagyebu
+docker inspect --format '{{.NetworkSettings.Networks.bridge.IPAddress}}' gagyebu
+```
+
+**3. 프록시와 관리자를 설정합니다.** 마지막 명령에서 확인한 **가계부 IP**가 `172.17.0.3`이라면 프록시에서 `/static/`을 포함한 모든 경로를 `http://172.17.0.3:8000`으로 전달합니다. [외부 리버스 프록시 준비](#외부-리버스-프록시-준비)의 HTTPS, 허용 도메인과 전달 헤더, 관리자 IP 제한을 적용합니다. Uvicorn이 기동한 뒤 아래 명령을 실행합니다. 기존 관리자 계정이 있으면 두 번째 명령은 생략합니다.
+
+```sh
+docker exec gagyebu python manage.py check --deploy
+docker exec -it gagyebu python manage.py createsuperuser
+```
+
+실제 도메인에서 로그인과 정적 파일을 확인하고 허용하지 않은 IP에서 `/admin/`이 403인지 확인합니다.
+
+**재시작이나 재생성 후에는 두 IP를 다시 확인합니다.**
+
+- 가계부 IP가 바뀌면 프록시의 전달 주소를 수정합니다.
+- 프록시 IP가 바뀌면 `.env`의 `FORWARDED_ALLOW_IPS`를 갱신하고 가계부 컨테이너를 다시 만듭니다.
+
+`.env` 변경은 `docker restart`만으로 반영되지 않습니다. `docker exec gagyebu python -m config.backup`으로 백업하고 두 볼륨을 확인한 뒤 `docker stop gagyebu && docker rm gagyebu`로 컨테이너만 제거합니다. 같은 볼륨 이름으로 2단계의 `docker run`부터 다시 실행합니다.
+
 ## Docker 없이 운영할 때
 
 개발 설정은 디버그와 공개된 개발 키를 사용합니다. 외부 서비스는 `config.production`을 사용합니다. WSGI/ASGI 진입점의 기본값은 운영 설정이며 관리 명령의 기본값은 개발 설정입니다. [Django 배포 점검표](https://docs.djangoproject.com/en/6.1/howto/deployment/checklist/)를 확인합니다.
@@ -402,7 +451,7 @@ docker compose run --rm --no-deps -T web sh -ec 'test -z "$(ls -A /data)"; umask
 |---|---|
 | `DJANGO_SETTINGS_MODULE` | 운영 프로세스와 관리 명령 모두 `config.production` |
 | `DJANGO_SECRET_KEY` | 안전한 곳에서 `uv run python -c "import secrets; print(secrets.token_urlsafe(64))"`로 한 번 생성해 운영 비밀 저장소에 보관 |
-| `DJANGO_ALLOWED_HOSTS` | 실제 호스트명만 쉼표로 구분. 예시 `ledger.example.com` |
+| `DJANGO_ALLOWED_HOSTS` | 선택. 생략하거나 비우면 모든 도메인을 허용하므로 프록시에서 `Host`를 검증합니다. Django에서도 제한하려면 호스트명을 쉼표로 구분합니다. 예시 `ledger.example.com` |
 | `DJANGO_DB_PATH` | 선택. 운영 SQLite 파일의 절대 경로. 기본값은 프로젝트 루트의 `db.sqlite3` |
 | `DJANGO_TRUST_PROXY_SSL` | 신뢰하는 HTTPS 프록시가 외부의 전달 헤더를 제거하고 직접 설정하는 경우에만 `1` |
 | `DJANGO_HSTS_INCLUDE_SUBDOMAINS` | 모든 하위 도메인이 HTTPS를 지원할 때만 `1` |

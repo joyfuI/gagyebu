@@ -1,12 +1,12 @@
 #!/bin/bash
 set -eu
 
-PUID=${PUID:-10001}
-PGID=${PGID:-10001}
+PUID=${PUID:-0}
+PGID=${PGID:-0}
 for name in PUID PGID; do
     value=${!name}
-    if [[ ! $value =~ ^[1-9][0-9]{0,9}$ ]] || (( value > 2147483647 )); then
-        echo "$name 값은 1부터 2147483647까지의 정수여야 합니다." >&2
+    if [[ ! $value =~ ^(0|[1-9][0-9]{0,9})$ ]] || (( value > 2147483647 )); then
+        echo "$name 값은 0부터 2147483647까지의 정수여야 합니다." >&2
         exit 1
     fi
 done

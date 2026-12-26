@@ -66,8 +66,8 @@ jobs:
           docker compose up -d --pull never --wait --wait-timeout 120
           docker compose exec -T web run-as-app python manage.py check --deploy
           docker compose exec -T web run-as-app sh -ec '
-            test "$(id -u):$(id -g)" = 10001:10001
-            test "$(stat -c %u:%g /data/db.sqlite3)" = 10001:10001
+            test "$(id -u):$(id -g)" = 0:0
+            test "$(stat -c %u:%g /data/db.sqlite3)" = 0:0
           '
           docker run --rm -i --network "$PROXY_NETWORK" --ip "$FORWARDED_ALLOW_IPS" \
             "$GAGYEBU_IMAGE:latest" python - <<'PY'
@@ -115,7 +115,9 @@ jobs:
                 test "$(stat -c %u:%g "$file")" = 1026:100
               done
             '
-          if docker run --rm -e PUID=0 "$GAGYEBU_IMAGE:latest" true; then exit 1; fi
+          docker run --rm "$GAGYEBU_IMAGE:latest" sh -ec 'test "$(id -u):$(id -g)" = 0:0'
+          docker run --rm -e PUID=0 -e PGID=0 "$GAGYEBU_IMAGE:latest" sh -ec 'test "$(id -u):$(id -g)" = 0:0'
+          if docker run --rm -e PUID=-1 "$GAGYEBU_IMAGE:latest" true; then exit 1; fi
           if docker run --rm -e PGID=invalid "$GAGYEBU_IMAGE:latest" true; then exit 1; fi
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:

@@ -15,6 +15,30 @@ from .base import DAY, LedgerTestCase
 
 class HistoryTests(LedgerTestCase):
     @patch("ledger.views.timezone.localdate", return_value=DAY)
+    def test_month_picker_uses_displayed_month_and_book_limits(self, _today):
+        entry = self.spend(day=date(2018, 3, 10))
+        self.spend(day=date(2032, 5, 10))
+        for name in ("write", "edit", "copy", "entry_calendar", "history", "statements"):
+            url = self.url(name, entry.pk) if name in ("edit", "copy") else self.url(name)
+            page = self.client.get(url, {"date": DAY, "month": DAY})
+            self.assertContains(page, 'popovertarget="month-picker"', count=1)
+            self.assertContains(page, 'data-current="2026-12"')
+            bounds = ("2018-04", "2032-06") if name == "statements" else ("2018-03", "2032-05")
+            self.assertContains(page, f'data-min="{bounds[0]}" data-max="{bounds[1]}"')
+            # 달력을 교체해도 팝업과 이벤트는 거래 작성 화면에 한 개만 유지한다.
+            self.assertContains(page, 'id="month-picker"', count=int(name != "entry_calendar"))
+
+    def test_month_picker_keeps_search_filters_and_resets_custom_range_and_page(self):
+        url = self.url("history")
+        params = dict(month="2026-12-01", start="2026-04-27", end="2026-06-02", page=2,
+                      kind="expense", memo="A&B", card=self.card.pk, minimum=100)
+        page = self.client.get(url, params)
+        self.assertContains(page, 'data-month-start="2026-04-01"')
+        self.assertContains(page, f'data-query="?kind=expense&amp;memo=A%26B&amp;card={self.card.pk}&amp;minimum=100"')
+        for period in ("all", "until"):
+            self.assertNotContains(self.client.get(url, dict(params, period=period)), "month-picker")
+
+    @patch("ledger.views.timezone.localdate", return_value=DAY)
     def test_month_navigation_uses_the_submitted_range_and_limits(self, _today):
         url = self.url("history")
         params = dict(month="2026-12-01", start="2026-05-01", end="2026-05-31", memo="검색")

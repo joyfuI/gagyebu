@@ -7,7 +7,14 @@
     {% endpartialdef %}
   </a>
   {% endif %}
-  <span>{% if range_start %}{{ range_start|iso_date }} ~ {{ range_end|iso_date }}{% else %}{{ month|iso_month }}{% endif %}</span>
+  {% partialdef trigger inline %}
+    <button type="button" popovertarget="month-picker" aria-haspopup="dialog" title="연월 선택"
+            data-month-start="{{ month|iso_date }}" data-current="{{ today|iso_month }}"
+            data-min="{{ min_date|iso_month }}" data-max="{{ max_date|iso_month }}">
+      <span>{% if range_start %}{{ range_start|iso_date }} ~ {{ range_end|iso_date }}{% else %}{{ month|iso_month }}{% endif %}</span>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+    </button>
+  {% endpartialdef %}
   {% if next <= max_date %}
   <a class="month-arrow" aria-label="다음 달" href="{% querystring month=next|iso_date start=None end=None page=None %}">
     {% partialdef next_arrow inline %}
@@ -16,3 +23,15 @@
   </a>
   {% endif %}
 </div>
+{% partialdef picker inline %}
+  <div id="month-picker" popover role="dialog" aria-label="연월 선택"
+       {% if not calendar %}data-query="{% querystring month=None start=None end=None page=None %}"{% endif %}>
+    <div class="bar">
+      <button type="button" class="month-arrow" aria-label="이전 연도">{% include "ledger/month.html#prev_arrow" %}</button>
+      <select aria-label="연도" autofocus></select>
+      <button type="button" class="month-arrow" aria-label="다음 연도">{% include "ledger/month.html#next_arrow" %}</button>
+    </div>
+    <div class="month-grid"></div>
+    <button type="button" class="current-month">이번 달</button>
+  </div>
+{% endpartialdef %}

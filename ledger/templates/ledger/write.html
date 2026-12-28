@@ -15,6 +15,7 @@
 <div class="write-layout">
   <section id="entry-calendar" aria-label="월간 거래 달력" data-url="{% url 'entry_calendar' book.pk %}">
     <div id="calendar-content">{% include "ledger/calendar.html" %}</div>
+    {% include "ledger/month.html#picker" %}
     <p role="status" class="hint"></p>
   </section>
 {% endif %}

@@ -578,7 +578,8 @@ def statements(request):
         return redirect(reverse("statements", args=[request.book.pk], query={"month": dates["month"]}))
     rows = list(billing.bills(request.book.cards.all()))
     selected = [row for row in rows if row.month == dates["month"]]
-    return page(request, "statements", "카드 대금", "statements", limits=limits, issuers=billing.issuer_bills(selected),
+    return page(request, "statements", "카드 대금", "statements", limits=limits, today=timezone.localdate(),
+                issuers=billing.issuer_bills(selected),
                 other=[row for row in rows if row.month != dates["month"] and row.outstanding],
                 **billing.bill_totals(selected), **dates)
 

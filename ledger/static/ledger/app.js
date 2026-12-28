@@ -163,9 +163,78 @@ if (bankOptions) {
   updateBanks();
 }
 
+const monthPicker = document.querySelector("#month-picker");
+if (monthPicker) {
+  const year = monthPicker.querySelector("select");
+  const [previous, next] = monthPicker.querySelectorAll(".month-arrow");
+  const grid = monthPicker.querySelector(".month-grid");
+  const months = Array.from({length: 12}, (_, index) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = index + 1 + "월";
+    return button;
+  });
+  grid.append(...months);
+
+  function showYear() {
+    const {min, max, monthStart, current} = document.querySelector("[data-month-start]").dataset;
+    previous.disabled = year.selectedIndex === 0;
+    next.disabled = year.selectedIndex === year.length - 1;
+    for (const [index, button] of months.entries()) {
+      const month = year.value + "-" + String(index + 1).padStart(2, "0");
+      button.dataset.month = month + "-01";
+      button.disabled = !available(month, min, max);
+      button.setAttribute("aria-pressed", String(button.dataset.month === monthStart));
+      if (month === current) button.setAttribute("aria-current", "date");
+      else button.removeAttribute("aria-current");
+    }
+  }
+
+  monthPicker.addEventListener("beforetoggle", event => {
+    const trigger = document.querySelector("[data-month-start]");
+    if (event.newState === "closed") {
+      if (document.activeElement === document.body || monthPicker.contains(document.activeElement)) trigger.focus();
+      return;
+    }
+    const {min, max, monthStart, current} = trigger.dataset;
+    year.replaceChildren();
+    for (let i = Number(min.slice(0, 4)); i <= Number(max.slice(0, 4)); i++) {
+      year.add(new Option(i + "년", i));
+    }
+    year.value = monthStart.slice(0, 4);
+    monthPicker.querySelector(".current-month").dataset.month = current + "-01";
+    showYear();
+  });
+  year.addEventListener("change", showYear);
+  monthPicker.addEventListener("click", event => {
+    const button = event.target.closest("button");
+    if (!button) return;
+    if (button === previous || button === next) {
+      year.selectedIndex += button === previous ? -1 : 1;
+      showYear();
+      if (button.disabled) year.focus();
+      return;
+    }
+    monthPicker.hidePopover();
+    // 거래 작성에서는 클릭이 달력으로 전달되어 작성 중인 폼을 유지한다.
+    if (monthPicker.hasAttribute("data-query")) {
+      const query = new URLSearchParams(monthPicker.dataset.query);
+      query.set("month", button.dataset.month);
+      location.assign("?" + query);
+    }
+  });
+  grid.addEventListener("keydown", event => {
+    const step = {ArrowLeft: -1, ArrowRight: 1, ArrowUp: -4, ArrowDown: 4}[event.key];
+    if (!step) return;
+    event.preventDefault();
+    months[months.indexOf(event.target) + step]?.focus();
+  });
+}
+
 const filters = document.querySelector("form.filters");
 if (filters) {
   const {period, start, end} = filters.elements;
+  const navigation = document.querySelector(".month:has([data-month-start])");
   const endDates = {range: filters.dataset.rangeEnd, until: filters.dataset.today};
   let previous = period.value;
 
@@ -177,6 +246,7 @@ if (filters) {
       previous = mode;
     }
     start.closest("label").hidden = start.disabled = mode !== "range";
+    if (navigation) navigation.hidden = mode !== "range";
     end.closest("label").hidden = end.disabled = mode === "all";
     end.previousElementSibling.textContent = mode === "until" ? "기준일" : "종료일";
   }

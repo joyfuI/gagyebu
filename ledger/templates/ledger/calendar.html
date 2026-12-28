@@ -4,7 +4,7 @@
     <button type="button" class="month-arrow" aria-label="이전 달" data-month="{{ calendar.prev|iso_date }}"{% if calendar.prev < min_date %} disabled{% endif %}>
       {% include "ledger/month.html#prev_arrow" %}
     </button>
-    <strong data-month-start="{{ calendar.month|iso_date }}">{{ calendar.month|iso_month }}</strong>
+    {% include "ledger/month.html#trigger" with month=calendar.month today=calendar.today %}
     <button type="button" class="month-arrow" aria-label="다음 달" data-month="{{ calendar.next|iso_date }}"{% if calendar.next > max_date %} disabled{% endif %}>
       {% include "ledger/month.html#next_arrow" %}
     </button>

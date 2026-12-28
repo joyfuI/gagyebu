@@ -29,8 +29,8 @@ function markDate(focusDate = "") {
     button.setAttribute("aria-pressed", String(button.dataset.date === entryDate.value));
     button.tabIndex = -1;
   }
-  const active = (focusDate && calendar.querySelector('[data-date="' + focusDate + '"]')) ||
-    calendar.querySelector('[aria-pressed="true"]') || calendar.querySelector("[aria-current]") || buttons[0];
+  const active = (focusDate && calendarContent.querySelector('[data-date="' + focusDate + '"]')) ||
+    calendarContent.querySelector('[aria-pressed="true"]') || calendarContent.querySelector("[aria-current]") || buttons[0];
   active.tabIndex = 0;
   if (focusDate) active.focus();
 }
@@ -56,7 +56,7 @@ async function showMonth(day, focusDate) {
     const focused = document.activeElement;
     const navIndex = [...calendar.querySelectorAll(".month button")].indexOf(focused);
     const result = new DOMParser().parseFromString(html, "text/html");
-    const month = result.querySelector("[data-month-start]").textContent;
+    const month = result.querySelector("[data-month-start]").textContent.trim();
     calendarContent.replaceChildren(...result.body.children);
     markDate(focused?.hasAttribute("data-date") ? focusDate : "");
     if (navIndex >= 0) {
@@ -75,7 +75,7 @@ function syncCalendar() {
   showMonth(entryDate.validity.valid ? entryDate.value : "");
 }
 calendar.addEventListener("click", event => {
-  const button = event.target.closest("button");
+  const button = event.target.closest("button[data-month], button[data-date], button[data-today]");
   if (!button) return;
   const {month, date, today} = button.dataset;
   if (month) return showMonth(month);

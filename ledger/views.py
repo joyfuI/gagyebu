@@ -12,6 +12,7 @@ from django.db import transaction
 from django.db.models import Count, Exists, Max, OuterRef, Prefetch, Q, Sum, prefetch_related_objects
 from django.db.models.deletion import ProtectedError
 from django.db.models.functions import Coalesce
+from django.forms import DateField
 from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -26,7 +27,7 @@ from .forms import (
 )
 from .models import (
     ASSETS, CATEGORIES, DEBTS, ENTRY_KINDS, KINDS, CardStatement, Membership, Posting, TemplateLine,
-    TransactionTemplate, month_day,
+    TransactionTemplate, date_limits, month_day,
 )
 
 ACCOUNT_KINDS = {**ASSETS, **DEBTS}
@@ -82,10 +83,12 @@ def member_view(view):
     return wrapped
 
 
-def page(request, template, title, section, **context):
+def page(request, template, title, section, *, limits=None, **context):
+    if limits:
+        context["min_date"], context["max_date"] = limits
     return render(request, f"ledger/{template}.html", {
         "book": request.book, "members": request.members, "editor": request.can_edit,
-        "section": section, "title": title, "min_date": Day.minimum, "max_date": Day.maximum, **context,
+        "section": section, "title": title, **context,
     })
 
 
@@ -100,8 +103,17 @@ def entries(book):
         Prefetch("lines", queryset=lines))
 
 
+def month_limits(rows, field):
+    # MIN/MAX를 함께 집계하면 SQLite가 모든 거래의 분개 소속을 검사한다.
+    days = rows.order_by(field).values_list(field, flat=True)
+    low, high = date_limits(days.first(), days.last())
+    return low.replace(day=1), month_day(high, 31)
+
+
 def day_context(book, day):
-    return {"day": day, "transactions": entries(book).filter(date=day), "detail_query": f"?source=write&date={day}"}
+    low, high = date_limits()
+    query = f"?source=write&date={day}" if day and low <= day <= high else f"?source=history&month={day}"
+    return {"day": day, "transactions": entries(book).filter(date=day), "detail_query": query}
 
 
 @member_view
@@ -109,7 +121,7 @@ def day_context(book, day):
 def day_entries(request):
     if not request.can_edit:
         raise PermissionDenied
-    day = read_day(request.GET.get("date"))
+    day = read_day(request.GET.get("date"), limits=month_limits(entries(request.book), "date"))
     return render(request, "ledger/write.html#day_entries", {
         "book": request.book, "editor": request.can_edit, **day_context(request.book, day),
     })
@@ -138,9 +150,10 @@ def month_calendar(book, day):
 def entry_calendar(request):
     if not request.can_edit:
         raise PermissionDenied
-    month = read_day(request.GET.get("month"))
+    limits = month_limits(entries(request.book), "date")
+    month = read_day(request.GET.get("month"), limits=limits)
     return render(request, "ledger/calendar.html", {"calendar": month_calendar(request.book, month),
-                                                   "min_date": Day.minimum, "max_date": Day.maximum})
+                                                   "min_date": limits[0], "max_date": limits[1]})
 
 
 def entry_fields(form, options):
@@ -243,12 +256,15 @@ def write(request, pk=None, copy=False):
                 linked=linked and editing, change=change,
                 preview_groups=preview_groups, preview=[row for _, rows in preview_groups for row in rows],
                 payload={**payload, "rows": rows}, calendar=month_calendar(request.book, day),
+                limits=month_limits(entries(request.book), "date"),
                 **day_context(request.book, day))
 
 
-def read_day(value, fallback=None):
+def read_day(value, fallback=None, *, limits=None):
+    field = Day()
+    field.limits = limits
     try:
-        return Day().clean(value or fallback)
+        return field.clean(value or fallback)
     except ValidationError:
         raise Http404
 
@@ -405,8 +421,8 @@ def template_delete(request, pk):
     return redirect(management_url(request.book, "templates", item.kind))
 
 
-def periods(request):
-    month = read_day(request.GET.get("month"), timezone.localdate()).replace(day=1)
+def periods(request, limits):
+    month = read_day(request.GET.get("month"), timezone.localdate(), limits=limits).replace(day=1)
     return dict(month=month, prev=billing.shift_month(month, -1), next=billing.shift_month(month, 1))
 
 
@@ -415,16 +431,19 @@ def periods(request):
 def history(request):
     params = request.GET.copy()
     today = timezone.localdate()
+    results = entries(request.book)
+    limits = month_limits(results, "date")
     period = params.get("period")
-    until = read_day(params.get("end")) if period == "until" else None
+    until = read_day(params.get("end"), limits=limits) if period == "until" else None
     dates = {}
     if period not in ("all", "until"):
         params["period"] = period = "range"
-        dates = periods(request)
+        dates = periods(request, limits)
         params.setdefault("start", dates["month"].isoformat())
         params.setdefault("end", (dates["next"] - timedelta(days=1)).isoformat())
-    form = FilterForm(request.book, params, initial={"start": today.replace(day=1), "end": month_day(today, 31)})
-    results = entries(request.book).annotate(
+    form = FilterForm(request.book, params, limits=limits,
+                      initial={"start": today.replace(day=1), "end": month_day(today, 31)})
+    results = results.annotate(
         total=Sum("lines__amount", filter=(
             (Q(kind="expense") & EXPENSE_LINES) | INCOME_LINES | TRANSFER_LINES |
             Q(kind="opening", lines__amount__gt=0)
@@ -480,7 +499,7 @@ def history(request):
 
     return page(request, "history", "거래 내역", "history", form=form, transactions=records,
                 page_numbers=page_numbers(5), mobile_pages=page_numbers(3),
-                period=period, until=until, today=today, **totals, **dates)
+                period=period, until=until, today=today, limits=limits, **totals, **dates)
 
 
 def bill_entry_url(entry, bill_id, installment):
@@ -538,17 +557,19 @@ def delete_entry(request, pk, cancel=False):
 @member_view
 @require_safe
 def assets(request):
-    day = read_day(request.GET.get("date"), timezone.localdate())
+    limits = month_limits(entries(request.book), "date")
+    day = read_day(request.GET.get("date"), timezone.localdate(), limits=limits)
     summary = services.balances(request.book, day, show_closed=request.GET.get("show_closed") == "1")
-    return page(request, "assets", "자산 현황", "assets", day=day, **summary)
+    return page(request, "assets", "자산 현황", "assets", day=day, limits=limits, **summary)
 
 
 @member_view
 def statements(request):
-    dates = periods(request)
+    limits = month_limits(CardStatement.objects.filter(card__book=request.book), "month")
+    dates = periods(request, limits)
     if request.method == "POST":
         try:
-            day = Day().clean(request.POST.get("date"))
+            day = DateField().clean(request.POST.get("date"))
             services.pay_batch(request.book, request.user, dates["month"], request.POST.get("version"), day)
         except ValidationError as error:
             messages.error(request, error.messages[0])
@@ -557,7 +578,7 @@ def statements(request):
         return redirect(reverse("statements", args=[request.book.pk], query={"month": dates["month"]}))
     rows = list(billing.bills(request.book.cards.all()))
     selected = [row for row in rows if row.month == dates["month"]]
-    return page(request, "statements", "카드 대금", "statements", issuers=billing.issuer_bills(selected),
+    return page(request, "statements", "카드 대금", "statements", limits=limits, issuers=billing.issuer_bills(selected),
                 other=[row for row in rows if row.month != dates["month"] and row.outstanding],
                 **billing.bill_totals(selected), **dates)
 
@@ -615,9 +636,13 @@ def edit_schedule(request, pk, card_id):
 
     forms = []
     start = billing.billing_month(card, entry.date)
+    low, high = date_limits()
+    if len(rows) > 1:
+        last_saved = max(line.statement.month for line, *_ in rows)
+        high = max(high, last_saved, billing.shift_month(start, len(rows) - 1))
     for index, (line, principal, discount, fee) in enumerate(rows):
         form = ScheduleForm(request.POST if request.method == "POST" else None, prefix=str(index),
-                            default_month=billing.shift_month(start, index), initial={
+                            limits=(low, high), default_month=billing.shift_month(start, index), initial={
             "month": line.statement.month, "amount": abs(principal), "discount": discount, "fee": fee,
         })
         form.line = line

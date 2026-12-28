@@ -30,7 +30,7 @@
       <div><strong>미납 {{ batch.unpaid|length }}건 · {{ batch.amount|won }}</strong>
         <small>{{ batch.bank }}에서 한 건의 이체로 기록합니다.</small>
       </div>
-      <label><span class="field-label">실제 납부일</span><input type="date" name="date" value="{{ batch.due|iso_date }}" min="{{ min_date|iso_date }}" max="{{ max_date|iso_date }}" required></label>
+      <label><span class="field-label">실제 납부일</span><input type="date" name="date" value="{{ batch.due|iso_date }}" min="{{ batch.min_date|iso_date }}" max="{{ batch.max_date|iso_date }}" required></label>
       <button class="primary">일괄 납부</button>
     </form>
     {% endif %}

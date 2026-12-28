@@ -9,7 +9,7 @@ from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db.models import F, Max, Q, Sum
 
-from .models import MAX_WON, CardStatement, business_day, month_day
+from .models import MAX_WON, CardStatement, business_day, date_limits, month_day
 
 
 def shift_month(day, step):
@@ -92,6 +92,7 @@ def issuer_bills(rows):
             batch = dict(due=due, bank=bank, rows=statements, unpaid=unpaid,
                          amount=sum(r.outstanding for r in unpaid))
             if len(unpaid) > 1:
+                batch["min_date"], batch["max_date"] = date_limits(due)
                 # 합계가 같아도 카드별 납부액이나 출금계좌가 바뀌면 다시 확인한다.
                 snapshot = (issuer, month, due, bank.pk, sorted(
                     (r.pk, r.card_id, r.charge, r.paid, r.outstanding) for r in unpaid))

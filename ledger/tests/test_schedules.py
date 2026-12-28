@@ -134,16 +134,33 @@ class SchedulesTests(LedgerTestCase):
             counts.append(len(queries))
         self.assertEqual(counts[:3], counts[3:])
 
-    def test_max_installments_can_be_previewed_saved_and_revised(self):
-        entry = self.assert_preview_saved(None, self.purchase_data(60000, 0, months=60))
+    @patch("ledger.views.timezone.localdate", return_value=DAY)
+    def test_max_installments_can_be_previewed_saved_and_revised(self, _today):
+        self.card.closing_day = 25
+        self.card.save()
+        data = self.purchase_data(6000000, 0, months=60, date="2029-12-31", rate="12")
+        entry = self.assert_preview_saved(None, data)
         rows = services.charge_rows(entry, self.card.pk)
         self.assertEqual(len(rows), 60)
+        last = rows[-1][0].statement
+        self.assertEqual(last.month, date(2035, 1, 1))
+        self.assertEqual(entry.adjustments.get(component=60).date, last.due)
+        for name in ("history", "statements", "entry_calendar"):
+            self.assertEqual(self.client.get(self.url(name), {"month": last.month}).status_code, 200)
+            self.assertEqual(self.client.get(self.url(name), {"month": "2035-02-01"}).status_code, 404)
+        self.assertEqual(self.client.get(self.url("assets"), {"date": last.due}).status_code, 200)
+        url = self.url("schedule", self.card.pk, entry.pk)
+        self.assertContains(self.client.get(url), 'max="2035-01"', count=60)
         data = {"version": entry.version, "csrfmiddlewaretoken": self.client.cookies["csrftoken"].value}
         for i, (line, amount, discount, fee) in enumerate(rows):
             data.update({f"{i}-month": services.iso_month(line.statement.month), f"{i}-amount": amount,
                          f"{i}-discount": discount, f"{i}-fee": fee, f"{i}-restore": 1})
         data["59-fee"] = 100
-        self.assertEqual(self.client.post(self.url("schedule", self.card.pk, entry.pk), data).status_code, 302)
+        data["0-month"] = "2035-02"
+        self.assertTrue(self.client.post(url, data).context["forms"][0].has_error("month"))
+        data["0-month"] = "2034-12"
+        self.assertEqual(self.client.post(url, data).status_code, 302)
+        self.assertEqual(entry.lines.get(installment=1).statement.month, date(2034, 12, 1))
         self.assertEqual(entry.adjustments.get(component=60).amount, 100)
 
     def test_over_limit_installments_are_rejected(self):

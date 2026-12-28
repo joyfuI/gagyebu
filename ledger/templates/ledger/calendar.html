@@ -22,7 +22,8 @@
 <div class="calendar-week" aria-hidden="true">
   {% for name in "일월화수목금토" %}<span>{{ name }}</span>{% endfor %}
 </div>
-<div class="calendar-days">
+<div class="calendar-days" data-min="{{ min_date|iso_date }}" data-max="{{ max_date|iso_date }}">
+  <p class="hint">거래일 입력 범위 밖의 날짜는 조회만 가능합니다.</p>
   {% for date, amounts, holiday in calendar.days %}
     {% if date %}
       <button type="button" data-date="{{ date|iso_date }}" data-weekday="{{ date.weekday }}" aria-pressed="{% if date == day %}true{% else %}false{% endif %}"

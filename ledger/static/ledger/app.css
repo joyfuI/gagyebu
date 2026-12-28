@@ -216,6 +216,9 @@ td.record-links{width:1%;white-space:nowrap}
 .calendar-days b{font-size:14px;font-weight:600;text-align:left}
 .calendar-days [aria-current] b::after{content:"오늘";float:right;font-size:11px;color:var(--blue)}
 .calendar-days button:hover,.calendar-bar [data-today]:hover{background:var(--bg)}
+.calendar-days button[aria-disabled=true]{background:#f9fbff;cursor:not-allowed}
+.calendar-days .hint{display:none;grid-column:1/-1;background:white;padding:6px;text-align:center;font-size:13px}
+.calendar-days:has([aria-disabled=true]) .hint{display:block}
 .calendar-days button[aria-pressed=true]{background:var(--sky);box-shadow:inset 0 0 0 2px var(--blue);border-radius:5px}
 .calendar-days button[aria-pressed=true] b{text-decoration:underline;text-underline-offset:3px;font-weight:800}
 .calendar-days button:focus-visible{outline-offset:-4px}

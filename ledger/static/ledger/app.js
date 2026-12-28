@@ -94,6 +94,21 @@ function available(day, started, closed) {
   return (!started || started <= day) && (!closed || day <= closed);
 }
 
+function allowedDate(input, value) {
+  const {rangeStart, rangeEnd, keep} = input.dataset;
+  return available(value, rangeStart || input.min, rangeEnd || input.max) || keep?.split(" ").includes(value);
+}
+
+for (const input of document.querySelectorAll("input[data-keep]")) {
+  function checkDate() {
+    const {rangeStart, rangeEnd} = input.dataset;
+    input.setCustomValidity(!input.value || allowedDate(input, input.value) ? "" :
+      rangeStart + " ~ " + rangeEnd + " 범위로 입력하거나 기존 값을 유지하세요.");
+  }
+  input.addEventListener("input", checkDate);
+  checkDate();
+}
+
 const bankOptions = document.querySelector("#bank-options");
 if (bankOptions) {
   const {today, banks, sources} = JSON.parse(bankOptions.textContent);

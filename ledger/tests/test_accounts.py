@@ -11,6 +11,25 @@ from .base import DAY, LedgerTestCase
 
 class AccountsTests(LedgerTestCase):
     @patch("ledger.views.timezone.localdate", return_value=DAY)
+    def test_account_and_card_dates_only_keep_their_own_exceptions(self, _today):
+        for section, item, extra in (
+            ("accounts", self.cash, dict(initial_amount=0)),
+            ("cards", self.card, dict(issuer=self.card.issuer, bank=self.bank.pk, closing_day=31, due_day=14)),
+        ):
+            item.started, item.closed = date(2018, 3, 1), date(2032, 5, 31)
+            item.save()
+            data = dict(name=item.name, kind=item.kind, started=item.started, closed=item.closed, memo="유지", **extra)
+            add = self.client.post(self.url(section + "_add"), data).context["form"]
+            url = self.url(section + "_edit", item.pk)
+            bad = self.client.post(url, dict(data, started="2019-01-01", closed="2031-01-01")).context["form"]
+            for field in ("started", "closed"):
+                self.assertTrue(add.has_error(field))
+                self.assertTrue(bad.has_error(field))
+            self.assertEqual(self.client.post(url, data).status_code, 302)
+            item.refresh_from_db()
+            self.assertEqual((item.started, item.closed, item.memo), (data["started"], data["closed"], "유지"))
+
+    @patch("ledger.views.timezone.localdate", return_value=DAY)
     def test_iso_account_and_card_periods(self, _today):
         for item, section in ((self.cash, "accounts"), (self.card, "cards")):
             item.started = date(2026, 1, 2)

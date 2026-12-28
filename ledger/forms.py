@@ -1,6 +1,5 @@
 import re
 from calendar import monthrange
-from datetime import date
 
 from django import forms
 from django.conf import settings
@@ -13,23 +12,39 @@ from .billing import check_installments
 from .defaults import CARD_ISSUERS
 from .models import (
     ASSETS, CATEGORIES, DEBTS, HOLIDAYS, KINDS, LIABILITIES, MAX_WON, REPEATS, WEEKDAYS, Account, Card, TemplateLine,
+    date_limits,
 )
 from .services import (
-    SIDES, change_category, choice_data, choice_order, choices_for, entry_lines, iso_month, opening_line,
+    SIDES, change_category, choice_data, choice_order, choices_for, entry_lines, opening_line,
     reschedule, set_opening,
 )
 
 
 class Day(forms.DateField):
-    minimum = date(1900, 1, 1)
-    maximum = date(2099, 12, 31)
-    widget = forms.DateInput(attrs={"type": "date", "min": minimum.isoformat(), "max": maximum.isoformat()},
-                             format="%Y-%m-%d")
+    widget = forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d")
+    limits = None
+    exceptions = ()
+
+    def set_limits(self, limits, *keep):
+        self.limits = limits
+        low, high = limits
+        self.exceptions = [day for day in keep if day and not low <= day <= high]
+        display = self.widget.format_value
+        attrs = self.widget.attrs
+        bounds = (*limits, *self.exceptions)
+        attrs.update(min=display(min(bounds)), max=display(max(bounds)))
+        if self.exceptions:
+            # HTML의 min/max 사이에 있는 날짜도 기존 값과 기본 범위를 구분한다.
+            attrs["data-range-start"] = display(low)
+            attrs["data-range-end"] = display(high)
+            attrs["data-keep"] = " ".join(map(display, self.exceptions))
 
     def validate(self, value):
         super().validate(value)
-        if value and not self.minimum <= value <= self.maximum:
-            raise ValidationError(f"{self.minimum.year}년부터 {self.maximum.year}년까지 입력할 수 있습니다.")
+        low, high = self.limits or date_limits()
+        if value and not low <= value <= high and value not in self.exceptions:
+            display = self.widget.format_value
+            raise ValidationError(f"{display(low)} ~ {display(high)} 범위로 입력하세요.")
 
 
 class WonInput(forms.TextInput):
@@ -124,6 +139,11 @@ class EntryForm(MemoForm):
                                 widget=forms.NumberInput(attrs={"placeholder": "1 (일시불)"}))
     rate = forms.DecimalField(label="연 수수료율 (%)", max_digits=7, decimal_places=4, min_value=0,
                               required=False, widget=forms.NumberInput(attrs={"placeholder": "0 (무이자)"}))
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        if "date" in self.fields:
+            self.fields["date"].set_limits(date_limits(), self.initial.get("date"))
 
     def rows(self):
         return [list(zip(self.data.getlist(side), self.data.getlist(side + "_amount")))
@@ -224,7 +244,7 @@ def card_reference_day(today, started, closed):
 def set_bank_choices(form, book, *, linking=False):
     def day(field):
         try:
-            return Day(required=False).clean(form[field].value())
+            return form.fields[field].clean(form[field].value())
         except ValidationError:
             return None  # 날짜 오류는 해당 필드에서 표시한다.
 
@@ -245,24 +265,15 @@ def set_bank_choices(form, book, *, linking=False):
 
 class ScheduleForm(forms.Form):
     month = Day(label="청구월", input_formats=["%Y-%m"], widget=forms.DateInput(
-        format="%Y-%m", attrs={"type": "month", "min": iso_month(Day.minimum)}))
+        format="%Y-%m", attrs={"type": "month"}))
     amount = Won(label="원금", min_value=1)
     discount = Won(label="할인")
     fee = Won(label="수수료")
 
-    def __init__(self, *args, default_month, **kwargs):
+    def __init__(self, *args, default_month, limits=None, **kwargs):
         super().__init__(*args, **kwargs)
         self.default = default_month
-        field = self.fields["month"]
-        field.maximum = max(Day.maximum, default_month, self.initial["month"])
-        field.widget.attrs["max"] = iso_month(field.maximum)
-
-    def clean_month(self):
-        month = self.cleaned_data["month"]
-        # 장기 할부의 날짜 범위 밖 회차는 기존 월 유지와 기본 월 복원만 허용한다.
-        if month > Day.maximum and month not in (self.initial["month"], self.default):
-            raise ValidationError(f"{iso_month(Day.maximum)} 이후에는 기존 청구월이나 기본 월만 사용할 수 있습니다.")
-        return month
+        self.fields["month"].set_limits(limits or date_limits(), self.initial["month"], default_month)
 
 
 class PaymentForm(forms.Form):
@@ -272,6 +283,7 @@ class PaymentForm(forms.Form):
 
     def __init__(self, book, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        self.fields["date"].set_limits(date_limits(self.initial.get("date")))
         set_bank_choices(self, book)
 
 
@@ -290,8 +302,10 @@ class FilterForm(forms.Form):
     maximum = Won(label="최대 금액", required=False, min_value=-MAX_WON)
     memo = forms.CharField(label="메모 검색", required=False, max_length=200)
 
-    def __init__(self, book, *args, **kwargs):
+    def __init__(self, book, *args, limits, **kwargs):
         super().__init__(*args, **kwargs)
+        for name in ("start", "end"):
+            self.fields[name].set_limits(limits)
         period = self.data.get("period")
         self.fields["start"].disabled = period != "range"
         self.fields["end"].disabled = period == "all"
@@ -350,6 +364,12 @@ class BookForm(forms.ModelForm):
 class PeriodForm(BookForm):
     started = Day(label="시작일", initial=timezone.localdate)
     closed = Day(label="종료일", required=False, help_text="마지막으로 거래할 수 있는 날입니다. 비우면 다시 사용할 수 있습니다.")
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        limits = date_limits()
+        for name in ("started", "closed"):
+            self.fields[name].set_limits(limits, self.initial.get(name))
 
     def clean(self):
         data = super().clean()

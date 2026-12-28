@@ -1,5 +1,5 @@
 from calendar import monthrange
-from datetime import timedelta
+from datetime import date, timedelta
 
 import holidays
 from django.conf import settings
@@ -135,6 +135,12 @@ class Card(AccountPeriod):
 
     def __str__(self):
         return self.name
+
+
+def date_limits(*extra):
+    days = [date(2020, 1, 1), date(timezone.localdate().year + 3, 12, 31)]
+    days.extend(day for day in extra if day)
+    return min(days), max(days)
 
 
 def month_day(month, day):

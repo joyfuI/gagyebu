@@ -14,7 +14,8 @@ from .base import DAY, LedgerTestCase
 
 
 class HistoryTests(LedgerTestCase):
-    def test_month_navigation_uses_the_submitted_range_and_limits(self):
+    @patch("ledger.views.timezone.localdate", return_value=DAY)
+    def test_month_navigation_uses_the_submitted_range_and_limits(self, _today):
         url = self.url("history")
         params = dict(month="2026-12-01", start="2026-05-01", end="2026-05-31", memo="검색")
         page = self.client.get(url, params)
@@ -25,8 +26,46 @@ class HistoryTests(LedgerTestCase):
         self.assertContains(page, "month=2026-03-01")
         self.assertContains(page, "month=2026-07-01")
         for name in ("history", "statements"):
-            self.assertNotContains(self.client.get(self.url(name), {"month": "1900-01-01"}), "month=1899")
-            self.assertNotContains(self.client.get(self.url(name), {"month": "2099-12-01"}), "month=2100")
+            self.assertNotContains(self.client.get(self.url(name), {"month": "2020-01-01"}), "month=2019")
+            self.assertNotContains(self.client.get(self.url(name), {"month": "2029-12-01"}), "month=2030")
+            self.assertEqual(self.client.get(self.url(name), {"month": "2030-01-01"}).status_code, 404)
+
+    def test_entry_year_rolls_over_without_restarting(self):
+        url = self.url("write")
+        with patch("django.utils.timezone.localdate", return_value=date(2026, 12, 31)) as today:
+            for year in (2029, 2030):
+                page = self.client.get(url, {"date": "2020-01-01"})
+                self.assertContains(page, 'min="2020-01-01"')
+                self.assertContains(page, f'max="{year}-12-31"')
+                for day in ("2019-12-31", f"{year + 1}-01-01"):
+                    self.assertEqual(self.client.get(url, {"date": day}).status_code, 404)
+                    form = self.client.post(url, self.purchase_data(date=day)).context["form"]
+                    self.assertTrue(form.has_error("date"))
+                self.assertEqual(self.client.post(url, self.purchase_data(date=f"{year}-12-31")).status_code, 302)
+                today.return_value = date(2027, 1, 1)
+
+    def test_legacy_date_only_extends_its_own_book_and_existing_entry(self):
+        day = date(2018, 3, 10)
+        entry = self.spend(day=day)
+        other = Book.objects.create(name="다른 장부")
+        services.set_opening(other.accounts.create(name="현금", kind="cash"), self.user, 5000, date(2017, 1, 1))
+        for name, field in (("history", "month"), ("entry_calendar", "month"), ("assets", "date"),
+                            ("day_entries", "date")):
+            page = self.client.get(self.url(name), {field: day})
+            self.assertEqual(page.status_code, 200)
+            self.assertEqual(self.client.get(self.url(name), {field: "2017-01-01"}).status_code, 404)
+        history = self.client.get(self.url("history"), {"period": "until", "end": day})
+        self.assertEqual(list(history.context["transactions"]), [entry])
+        self.assertContains(self.client.get(self.url("statements"), {"month": "2018-04-01"}), "신용 · 2018-04")
+        data = self.purchase_data(amount=100, discount=0, date=day, memo="수정", version=entry.version)
+        for url in (self.url("write"), self.url("copy", entry.pk)):
+            self.assertTrue(self.client.post(url, data).context["form"].has_error("date"))
+        edit = self.url("edit", entry.pk)
+        self.assertContains(self.client.get(edit), 'data-keep="2018-03-10"')
+        self.assertTrue(self.client.post(edit, dict(data, date="2019-01-01")).context["form"].has_error("date"))
+        self.assertEqual(self.client.post(edit, data).status_code, 302)
+        entry.refresh_from_db()
+        self.assertEqual((entry.date, entry.memo), (day, "수정"))
 
     def test_iso_dates_and_month_navigation(self):
         entry = self.spend(day=date(2026, 3, 9))
@@ -174,7 +213,8 @@ class HistoryTests(LedgerTestCase):
                                 (123456, "12.3만"), (99999999, "1억"), (services.MAX_WON, "1000조")]:
             self.assertEqual(compact_won(amount), display)
 
-    def test_calendar_selection_month_limits_and_permissions(self):
+    @patch("ledger.views.timezone.localdate", return_value=DAY)
+    def test_calendar_selection_month_limits_and_permissions(self, _today):
         url = self.url("entry_calendar")
         leap_day = date(2024, 2, 29)
         page = self.client.get(self.url("write"), {"date": leap_day})
@@ -185,10 +225,10 @@ class HistoryTests(LedgerTestCase):
         self.assertContains(page, 'data-date="', count=29)
         self.assertNotContains(self.client.get(self.url("templates_add")), 'id="entry-calendar"')
         self.assertNotContains(self.client.get(self.url("day_entries"), {"date": DAY}), 'id="entry-calendar"')
-        for month in ("", "2026-02-29", "1899-12-01", "2100-01-01"):
+        for month in ("", "2026-02-29", "2019-12-01", "2030-01-01"):
             self.assertEqual(self.client.get(url, {"month": month}).status_code, 404)
-        self.assertContains(self.client.get(url, {"month": "1900-01-01"}), 'data-month="1899-12-01" disabled')
-        self.assertContains(self.client.get(url, {"month": "2099-12-01"}), 'data-month="2100-01-01" disabled')
+        self.assertContains(self.client.get(url, {"month": "2020-01-01"}), 'data-month="2019-12-01" disabled')
+        self.assertContains(self.client.get(url, {"month": "2029-12-01"}), 'data-month="2030-01-01" disabled')
         self.assertEqual(self.client.post(url, {"month": DAY}).status_code, 405)
 
     def test_calendar_net_zero_no_transactions_and_book_scope(self):

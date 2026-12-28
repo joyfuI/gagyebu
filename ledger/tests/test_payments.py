@@ -10,6 +10,28 @@ from .base import DAY, LedgerTestCase
 
 
 class PaymentsTests(LedgerTestCase):
+    @patch("ledger.views.timezone.localdate", return_value=date(2025, 12, 31))
+    def test_payments_extend_only_through_the_adjusted_due_date(self, _today):
+        for name in ("첫째", "둘째"):
+            self.spend(day=date(2028, 11, 30), card=self.credit_card(name, due=31))
+        url = self.url("statements") + "?month=2028-12-01"
+        page = self.client.get(url)
+        batch, = page.context["issuers"][0]["batches"]
+        due = batch["due"]
+        self.assertEqual(due, date(2029, 1, 2))
+        self.assertContains(page, f'max="{due}"')
+        bill = self.url("bill", batch["unpaid"][0].pk)
+        self.assertContains(self.client.get(bill), f'max="{due}"')
+        invalid = due + timedelta(days=1)
+        self.client.post(url, dict(version=batch["version"], date=invalid))
+        data = dict(bank=self.bank.pk, amount=100, date=invalid)
+        self.assertTrue(self.client.post(bill, data).context["form"].has_error("date"))
+        self.assertFalse(self.book.entries.filter(kind="payment").exists())
+        self.assertRedirects(self.client.post(url, dict(version=batch["version"], date=due)), url)
+        payment = self.book.entries.get(kind="payment", date=due)
+        self.assertRedirects(self.client.post(self.url("cancel", payment.pk), {"version": 1}), url)
+        self.assertRedirects(self.client.post(bill, dict(data, date=due)), bill)
+
     def test_bill_and_balances_exclude_foreign_transactions(self):
         self.spend(100)
         bill = self.card.statements.get()

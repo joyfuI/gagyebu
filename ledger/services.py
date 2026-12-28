@@ -537,6 +537,8 @@ def pay_batch(book, user, month, version, date):
     for group in issuer_bills(rows):
         for batch in group["batches"]:
             if version and batch.get("version") == version:
+                if not batch["min_date"] <= date <= batch["max_date"]:
+                    raise ValidationError(f"납부일은 {batch['min_date']} ~ {batch['max_date']} 범위로 입력하세요.")
                 amounts = [(r, r.outstanding) for r in batch["unpaid"]]
                 memo = f"{group['issuer']} {iso_month(month)} 대금 일괄 납부"
                 return _save_payment(book, user, batch["bank"], date, amounts, memo)

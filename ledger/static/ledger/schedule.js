@@ -32,8 +32,8 @@ for (const [index, row] of scheduleRows.entries()) {
   const restore = row.querySelector('[name$="-restore"]');
   row.querySelector("[data-default]")?.addEventListener("click", event => {
     month.value = event.currentTarget.dataset.default;
+    month.dispatchEvent(new Event("input", {bubbles: true}));
     restore.disabled = false;
-    showChange(row);
   });
   row.querySelector("[data-follow]")?.addEventListener("click", () => {
     if (!month.validity.valid) return;

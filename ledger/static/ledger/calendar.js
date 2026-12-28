@@ -25,6 +25,7 @@ calendarToggle.addEventListener("click", () => {
 function markDate(focusDate = "") {
   const buttons = calendar.querySelectorAll("[data-date]");
   for (const button of buttons) {
+    button.setAttribute("aria-disabled", String(!allowedDate(entryDate, button.dataset.date)));
     button.setAttribute("aria-pressed", String(button.dataset.date === entryDate.value));
     button.tabIndex = -1;
   }
@@ -78,6 +79,7 @@ calendar.addEventListener("click", event => {
   if (!button) return;
   const {month, date, today} = button.dataset;
   if (month) return showMonth(month);
+  if (date && !allowedDate(entryDate, date)) return;
   if (entryDate.value === (date || today)) return syncCalendar();
   entryDate.value = date || today;
   entryDate.dispatchEvent(new Event("input", {bubbles: true}));
@@ -90,7 +92,8 @@ calendar.addEventListener("keydown", event => {
   const target = new Date(day);
   target.setUTCDate(target.getUTCDate() + step);
   const next = target.toISOString().slice(0, 10);
-  if (next >= entryDate.min && next <= entryDate.max) showMonth(next, next);
+  const {min, max} = calendar.querySelector(".calendar-days").dataset;
+  if (available(next, min, max)) showMonth(next, next);
 });
 entryDate.addEventListener("input", syncCalendar);
 entryDate.form.addEventListener("reset", () => requestAnimationFrame(syncCalendar));

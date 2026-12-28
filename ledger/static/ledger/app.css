@@ -37,6 +37,10 @@ label:has(:enabled:required)>.field-label::after,
 [data-side]:has(select:enabled:required) .bar>span::after{content:"\00a0*" / "";color:var(--red)}
 input:not([type=radio],[type=checkbox],[type=hidden]),select,textarea,.category-select{display:block;width:100%;min-width:0;height:44px;border:1px solid #cbd6e6;border-radius:8px;background:#fff;padding:8px 12px;margin-top:7px;font-size:15px;font-weight:400}
 textarea{height:auto;resize:vertical}
+@supports (field-sizing:content){
+  /* border-box이므로 줄 높이에 위아래 패딩 16px과 테두리 2px을 더한다. */
+  textarea[name=memo]{field-sizing:content;min-height:calc(2lh + 18px);max-height:calc(10lh + 18px);resize:none;overflow-y:auto}
+}
 input[type=checkbox]{width:18px;height:18px;accent-color:var(--blue);vertical-align:middle}
 input:disabled,select:disabled,button:disabled{opacity:.6;cursor:not-allowed}
 input:focus,select:focus,textarea:focus,.category-select:focus-within{outline:2px solid var(--blue);outline-offset:-1px}

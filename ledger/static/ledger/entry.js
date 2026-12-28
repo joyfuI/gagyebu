@@ -8,6 +8,12 @@ entry?.addEventListener("keydown", e => {
   }
 });
 if (entry?.elements.kind) {
+  if (entry.hasAttribute("data-clear-date-query")) {
+    const url = new URL(location.href);
+    url.searchParams.delete("date");
+    entry.action = url.pathname + url.search;
+    history.replaceState(history.state, "", url);
+  }
   const {choices, rows, types, groups, labels, retained} = JSON.parse(document.querySelector("#options").textContent);
   const sides = [...entry.querySelectorAll("[data-side]")];
   const total = entry.elements.amount;

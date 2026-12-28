@@ -18,7 +18,7 @@
     <p role="status" class="hint"></p>
   </section>
 {% endif %}
-<form id="entry" method="post" class="panel" action="{{ request.get_full_path }}">
+<form id="entry" method="post" class="panel" action="{{ request.get_full_path }}"{% if not original and form.initial.date %} data-clear-date-query{% endif %}>
   {% csrf_token %}
   <input type="hidden" name="version" value="{{ version }}">
   {{ form.non_field_errors }}

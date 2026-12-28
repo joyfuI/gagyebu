@@ -230,12 +230,24 @@ class HistoryTests(LedgerTestCase):
         for path in (url, daily):
             self.assertEqual(self.client.get(path, {"date": "2100-01-01"}).status_code, 404)
 
+    def test_only_new_entry_consumes_initial_date_query(self):
+        url = self.url("write")
+        page = self.client.get(url, {"date": DAY})
+        self.assertEqual(page.context["form"]["date"].value(), DAY)
+        self.assertContains(page, "data-clear-date-query")
+        self.assertNotContains(self.client.get(url), "data-clear-date-query")
+        entry = self.spend()
+        for name in ("edit", "copy"):
+            page = self.client.get(self.url(name, entry.pk), {"source": "write", "date": DAY})
+            self.assertNotContains(page, "data-clear-date-query")
+
     def test_write_uses_submitted_date_on_errors_preview_and_save(self):
         url = self.url("write") + "?date=2026-12-01"
         entry = self.spend()
         data = self.purchase_data(discount=0)
         for changes in ({"amount": 0}, {"preview": 1}):
             page = self.client.post(url, dict(data, **changes))
+            self.assertNotContains(page, "data-clear-date-query")
             self.assertEqual(list(page.context["transactions"]), [entry])
         invalid = self.client.post(url, dict(data, date=""))
         self.assertTrue(invalid.context["form"].has_error("date"))

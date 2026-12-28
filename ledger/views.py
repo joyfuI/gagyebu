@@ -472,7 +472,14 @@ def history(request):
         transfer=Sum("total", filter=Q(kind__in=("transfer", "payment", "payout")), default=0),
     )
     records = Paginator(results.order_by("-date", "-pk"), 40).get_page(request.GET.get("page"))
+
+    def page_numbers(size):
+        pages = records.paginator.page_range
+        start = max(0, min(records.number - 1 - size // 2, len(pages) - size))
+        return pages[start:start + size]
+
     return page(request, "history", "거래 내역", "history", form=form, transactions=records,
+                page_numbers=page_numbers(5), mobile_pages=page_numbers(3),
                 period=period, until=until, today=today, **totals, **dates)
 
 

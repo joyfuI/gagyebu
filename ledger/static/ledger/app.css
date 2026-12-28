@@ -76,11 +76,11 @@ input::placeholder,textarea::placeholder{color:#738199}
 .skip:focus{top:0}
 aside{background:var(--navy);position:fixed;inset:0 auto 0 0;width:218px;padding:0 16px 28px;display:flex;flex-direction:column;overflow:auto;z-index:5}
 aside .brand{padding:24px 12px 36px}
-nav{display:grid;gap:4px;margin-bottom:36px}
-nav p{margin:24px 12px 6px;color:#aabbd4;font-size:13px}
-nav a{color:#dce6f8;padding:13px 14px;border-radius:9px;display:flex;align-items:center;gap:14px;font-weight:500}
-nav a:hover{background:#263958}
-nav a[aria-current]{background:#315fc8;color:white;font-weight:700}
+aside nav{display:grid;gap:4px;margin-bottom:36px}
+aside nav p{margin:24px 12px 6px;color:#aabbd4;font-size:13px}
+aside nav a{color:#dce6f8;padding:13px 14px;border-radius:9px;display:flex;align-items:center;gap:14px;font-weight:500}
+aside nav a:hover{background:#263958}
+aside nav a[aria-current]{background:#315fc8;color:white;font-weight:700}
 .admin{margin-top:auto;padding:10px;color:#bbcbe5;font-size:13px}
 .workspace{margin-left:218px}
 header{height:68px;padding:0 4%;background:white;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:16px}
@@ -346,7 +346,10 @@ tbody .transaction-count,tbody .transaction-count a{font-weight:400}
 .order-list .order-list strong{font-weight:500}
 .order-list .dragging{position:relative;z-index:2;box-shadow:0 5px 18px #19294326,0 0 0 2px var(--blue);background:var(--sky);border-radius:10px}
 .dragging .grip{cursor:grabbing;color:var(--blue)}
-.pages{justify-content:center;margin-top:20px}
+.pages{justify-content:center;flex-wrap:wrap;gap:4px;margin-top:20px}
+.pages>*{display:grid;place-items:center;min-width:clamp(36px,11vw,44px);min-height:44px;padding:0 4px;border-radius:8px;white-space:nowrap}
+.pages a:hover{background:var(--sky)}
+.pages [aria-current]{background:var(--blue);color:white}
 @media(max-width:980px){
   aside{display:none;top:62px}
   .menu-open aside{display:flex;box-shadow:10px 20px 40px #11294733}
@@ -357,6 +360,7 @@ tbody .transaction-count,tbody .transaction-count a{font-weight:400}
   th,td{padding:12px}
 }
 @media(max-width:710px){
+  .pages .desktop-only{display:none}
   .welcome{padding:18px}
   .login{display:block;max-width:440px;border-radius:18px}
   .cover{padding:24px;flex-direction:row;align-items:center;overflow:hidden}

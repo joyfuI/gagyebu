@@ -1,6 +1,7 @@
 from datetime import date, timedelta
 from unittest.mock import patch
 
+from django.core.paginator import Paginator
 from django.db.models import Sum
 from django.urls import reverse
 from django.utils import timezone
@@ -117,6 +118,25 @@ class HistoryTests(LedgerTestCase):
         returned = self.client.get(back)
         self.assertEqual(returned.context["transactions"].number, 1)
         self.assertNotContains(returned, f'id="transaction-{first.pk}"')
+        self.assertNotContains(returned, 'class="pages"')
+
+    @patch("ledger.views.Paginator", lambda entries, _: Paginator(entries, 1))
+    def test_history_page_numbers_and_limits(self):
+        for _ in range(7):
+            self.spend()
+        for current, first, mobile_first in [(1, 1, 1), (4, 2, 3), (7, 3, 5)]:
+            with self.subTest(current=current):
+                page = self.client.get(self.url("history"), dict(period="all", kind="expense", page=current))
+                self.assertEqual(list(page.context["page_numbers"]), list(range(first, first + 5)))
+                self.assertEqual(list(page.context["mobile_pages"]), list(range(mobile_first, mobile_first + 3)))
+                self.assertContains(page, f'<strong aria-current="page">{current}</strong>')
+                self.assertContains(page, f'{current} / 7페이지')
+                for number, label in [(1, "처음"), (current - 1, "이전"), (current + 1, "다음"), (7, "끝")]:
+                    if number == current or not 1 <= number <= 7:
+                        self.assertNotContains(page, f'>{label}</a>')
+                    else:
+                        self.assertContains(page, f'href="?period=all&amp;kind=expense&amp;page={number}">{label}</a>')
+                self.assertContains(page, 'href="?period=all&amp;kind=expense&amp;page=3">3</a>')
 
     def test_asset_history_includes_transactions_through_selected_date(self):
         debit = self.book.cards.create(kind="debit", name="체크", bank=self.bank, issuer="신한카드")

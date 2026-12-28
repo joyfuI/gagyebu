@@ -37,12 +37,29 @@
   <div>지출<strong class="expense">{{ expense|won }}</strong></div>
   <div>이체<strong>{{ transfer|won }}</strong></div>
 </div>
-<p class="hint history-count">총 {{ transactions.paginator.count|floatformat:"0g" }}건</p>
+<p class="hint history-count">
+  총 {{ transactions.paginator.count|floatformat:"0g" }}건
+  {% if transactions.has_other_pages %}· {{ transactions.number }} / {{ transactions.paginator.num_pages }}페이지{% endif %}
+</p>
 {% querystring source="history" month=month|iso_date|default:None as detail_query %}
 {% include "ledger/table.html" %}
-{% if transactions.has_other_pages %}<div class="pages">
-  {% if transactions.has_previous %}<a href="{% querystring page=transactions.previous_page_number %}">이전</a>{% endif %}
-  {{ transactions.number }} / {{ transactions.paginator.num_pages }}
-  {% if transactions.has_next %}<a href="{% querystring page=transactions.next_page_number %}">다음</a>{% endif %}
-</div>{% endif %}
+{% if transactions.has_other_pages %}
+<nav class="pages" aria-label="거래 내역 페이지">
+  {% if transactions.has_previous %}
+    <a href="{% querystring page=1 %}">처음</a>
+    <a href="{% querystring page=transactions.previous_page_number %}">이전</a>
+  {% endif %}
+  {% for number in page_numbers %}
+    {% if number == transactions.number %}
+      <strong aria-current="page">{{ number }}</strong>
+    {% else %}
+      <a {% if number not in mobile_pages %}class="desktop-only" {% endif %}aria-label="{{ number }}페이지" href="{% querystring page=number %}">{{ number }}</a>
+    {% endif %}
+  {% endfor %}
+  {% if transactions.has_next %}
+    <a href="{% querystring page=transactions.next_page_number %}">다음</a>
+    <a href="{% querystring page=transactions.paginator.num_pages %}">끝</a>
+  {% endif %}
+</nav>
+{% endif %}
 {% endblock %}

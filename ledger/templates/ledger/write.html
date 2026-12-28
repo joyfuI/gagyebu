@@ -55,7 +55,7 @@
   {% endif %}
   <div class="grid">
     {% if not template_item %}{% include "ledger/field.html" with field=form.date %}{% endif %}
-    <div data-field="amount"{% if template_item %} class="template-amount"{% endif %}>
+    <div data-field="amount"{% if template_item %} class="template-amount"{% elif not original %} data-save-on-enter{% endif %}>
       <label for="{{ form.amount.id_for_label }}">{{ form.amount.label }}</label>
       <span class="currency">{{ form.amount }}<span>원</span></span>{{ form.amount.errors }}
       {% if template_item %}<small class="template-help">일반 거래는 금액을 비워 둘 수 있습니다. 분할·할부·할인 또는 이체 추가 금액이 있으면 금액을 입력하세요.</small>{% endif %}

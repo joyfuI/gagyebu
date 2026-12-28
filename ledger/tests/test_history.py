@@ -250,6 +250,12 @@ class HistoryTests(LedgerTestCase):
         for path in (url, daily):
             self.assertEqual(self.client.get(path, {"date": "2100-01-01"}).status_code, 404)
 
+    def test_only_new_entry_amount_enables_enter_to_save(self):
+        entry = self.spend()
+        self.assertContains(self.client.get(self.url("write")), 'data-field="amount" data-save-on-enter', count=1)
+        for url in (self.url("edit", entry.pk), self.url("copy", entry.pk), self.url("templates_add")):
+            self.assertNotContains(self.client.get(url), "data-save-on-enter")
+
     def test_only_new_entry_consumes_initial_date_query(self):
         url = self.url("write")
         page = self.client.get(url, {"date": DAY})
@@ -267,6 +273,7 @@ class HistoryTests(LedgerTestCase):
         data = self.purchase_data(discount=0)
         for changes in ({"amount": 0}, {"preview": 1}):
             page = self.client.post(url, dict(data, **changes))
+            self.assertContains(page, "data-save-on-enter")
             self.assertNotContains(page, "data-clear-date-query")
             self.assertEqual(list(page.context["transactions"]), [entry])
         invalid = self.client.post(url, dict(data, date=""))

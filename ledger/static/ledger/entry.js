@@ -1,11 +1,14 @@
 "use strict";
 
 const entry = document.querySelector("#entry");
+const save = document.querySelector("#save");
 entry?.addEventListener("keydown", e => {
-  if (e.ctrlKey && e.key === "Enter") {
-    e.preventDefault();
-    if (!document.querySelector("#save").disabled) entry.requestSubmit();
-  }
+  if (e.key !== "Enter" || (!e.ctrlKey && !e.target.matches("[data-save-on-enter] input"))) return;
+  e.preventDefault();
+  // Safari에서는 조합 확정 시 isComposing이 먼저 해제될 수 있다.
+  if (e.repeat || e.isComposing || e.keyCode === 229) return;
+  if (!e.ctrlKey && (e.shiftKey || e.altKey || e.metaKey)) return;
+  if (!save.disabled) entry.requestSubmit(save);
 });
 if (entry?.elements.kind) {
   if (entry.hasAttribute("data-clear-date-query")) {
@@ -119,7 +122,7 @@ if (entry?.elements.kind) {
     if (invalid) {
       output.classList.add("expense");
       output.textContent = invalid.validationMessage;
-      document.querySelector("#save").disabled = false;
+      save.disabled = false;
       return;
     }
     const diff = Math.abs(sums[0] - sums[1]);
@@ -128,7 +131,7 @@ if (entry?.elements.kind) {
     const names = labels[kind()];
     output.textContent = names[0] + " " + won(sums[0]) + " · " + names[1] + " " + won(sums[1])
       + " · 차액 " + won(diff) + (!diff && mismatch ? " (거래 금액과 " + won(mismatch) + " 차이)" : "");
-    document.querySelector("#save").disabled = Boolean(mismatch);
+    save.disabled = Boolean(mismatch);
   }
 
   function addPart(side, key, amount) {

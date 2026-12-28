@@ -4,6 +4,12 @@ body{margin:0;color:var(--ink);background:var(--bg);font:15px/1.55 "Pretendard",
 [hidden]{display:none!important}
 #entry fieldset{min-width:0;border:1px solid var(--line);border-radius:12px;margin:0 0 20px;padding:16px}
 #entry legend{padding:0 8px;font-weight:600}
+#purchase{margin-bottom:16px;border:1px solid var(--line);border-radius:10px}
+#purchase summary{margin:0;padding:11px 14px;color:var(--blue);font-weight:600}
+#purchase summary small{display:inline-block;max-width:100%;padding-left:10px;text-wrap:balance}
+#purchase[open] summary small,#purchase summary small:empty{display:none}
+#purchase fieldset{margin:0;padding:4px 14px 0;border:0}
+#purchase [name=preview]{min-height:44px}
 #preview{margin:16px 0 22px;scroll-margin-top:80px}
 #preview h3{margin:16px 0 8px}
 #preview label{display:flex;gap:10px;align-items:center;padding-top:12px;border-top:1px solid var(--line)}

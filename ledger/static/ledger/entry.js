@@ -14,6 +14,10 @@ if (entry?.elements.kind) {
   const output = document.querySelector("#difference");
   const accountHint = document.querySelector("#account-hint");
   const refundHint = document.querySelector("#refund-hint");
+  const purchase = document.querySelector("#purchase");
+  const cardFields = purchase.querySelector("fieldset");
+  const cardSummary = purchase.querySelector("summary small");
+  purchase.addEventListener("invalid", () => { purchase.open = true; }, true);
   total.setAttribute("aria-describedby", [total.getAttribute("aria-describedby"), refundHint.id].filter(Boolean).join(" "));
   const kind = () => entry.elements.kind.value || "expense";
   const date = entry.elements.date;
@@ -54,15 +58,23 @@ if (entry?.elements.kind) {
     entry.elements.extra_category.required = !cost.disabled && !!amountOf(entry.elements.extra);
     document.querySelector("#debit").textContent = total.value ?
       "실제 출금·청구액 " + won(amount + amountOf(entry.elements.extra)) : "";
-    const purchase = document.querySelector("#purchase");
     const priced = amount > 0 || (repeat && !total.value);
-    purchase.hidden = purchase.disabled = !expense || !single || !priced || right?.group !== "card";
-    document.querySelector("#net").textContent = total.value ? "할인 후 " + won(amount - amountOf(entry.elements.discount)) : "";
+    purchase.hidden = cardFields.disabled = !expense || !single || !priced || right?.group !== "card";
+    const discount = amountOf(entry.elements.discount);
+    const months = Number(entry.elements.months.value);
+    const rate = Number(entry.elements.rate.value);
+    const installment = right?.credit && months >= 2;
+    document.querySelector("#net").textContent = total.value ? "할인 후 " + won(amount - discount) : "";
+    purchase.querySelector("summary span").hidden = !right?.credit;
     document.querySelector("#credit").hidden = entry.elements.months.disabled = !right?.credit;
-    entry.elements.rate.disabled = !right?.credit || Number(entry.elements.months.value) < 2;
+    entry.elements.rate.disabled = !installment;
+    const terms = [];
+    if (discount > 0) terms.push(won(discount) + " 할인");
+    if (installment) terms.push(months + "개월" + (rate ? " · 연\u00a0" + rate + "%" : " 무이자"));
+    cardSummary.textContent = purchase.hidden ? "" : terms.join(" · ");
     if (repeat) {
       total.required = !single || (!cost.disabled && !!amountOf(entry.elements.extra)) ||
-        (!purchase.disabled && (!!amountOf(entry.elements.discount) || (right.credit && Number(entry.elements.months.value) > 1)));
+        (!purchase.hidden && (!!discount || installment));
     }
     const sums = sides.map(side => {
       const split = side.querySelectorAll(".part").length > 1;
@@ -237,6 +249,7 @@ if (entry?.elements.kind) {
   });
   entry.addEventListener("reset", () => {
     document.querySelector("#preview")?.remove();
+    purchase.open = false;
     requestAnimationFrame(() => {
       draw(rows);
       updateCategoryPath(entry.elements.extra_category);
@@ -272,6 +285,7 @@ if (entry?.elements.kind) {
       fields.extra_category.value = item.extra_category ?? "";
       updateCategoryPath(fields.extra_category);
       draw(item.rows);
+      purchase.open = Boolean(cardSummary.textContent);
       warning.textContent = item.warning;
       warning.hidden = !item.warning;
       dirty = true;
@@ -366,4 +380,5 @@ if (entry?.elements.kind) {
     });
   }
   draw(rows);
+  if (cardSummary.textContent) purchase.open = true;
 }

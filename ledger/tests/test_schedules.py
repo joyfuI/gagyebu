@@ -14,6 +14,16 @@ from .base import DAY, LedgerTestCase, User
 
 
 class SchedulesTests(LedgerTestCase):
+    def test_card_options_open_for_preview_and_field_errors(self):
+        url = self.url("write")
+        self.assertContains(self.client.get(url), '<details id="purchase" hidden>')
+        data = self.purchase_data(discount=0)
+        for changes in ({"preview": 1}, {"discount": -1}, {"months": 0}, {"months": 2, "rate": -1}):
+            with self.subTest(changes=changes):
+                response = self.client.post(url, data | changes)
+                self.assertContains(response, '<details id="purchase" hidden open>')
+        self.assertFalse(self.book.entries.exists())
+
     def test_removed_card_requires_confirmation_for_split_refund_and_transfer(self):
         other = self.credit_card("두 번째")
         voucher = self.book.accounts.create(kind="voucher", name="충전")

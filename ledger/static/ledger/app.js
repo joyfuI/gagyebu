@@ -172,9 +172,13 @@ if (filters) {
 
 const categoryPaths = JSON.parse(document.querySelector("#category-paths")?.textContent || "{}");
 
+function categoryLabel(select) {
+  return categoryPaths[select.value] ?? select.selectedOptions[0]?.textContent ?? "";
+}
+
 function updateCategoryPath(select) {
   const path = categoryPaths[select.value];
-  select.nextElementSibling.textContent = path ?? select.selectedOptions[0]?.textContent ?? "";
+  select.nextElementSibling.textContent = categoryLabel(select);
   if (path) select.setAttribute("aria-description", path);
   else select.removeAttribute("aria-description");
 }

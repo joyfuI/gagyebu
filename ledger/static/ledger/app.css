@@ -2,13 +2,12 @@
 :root{--navy:#192943;--ink:#1d2b43;--soft:#596981;--line:#dbe3ef;--blue:#2459ce;--sky:#eef4ff;--bg:#f3f6fb;--red:#b73542;--green:#067456}
 body{margin:0;color:var(--ink);background:var(--bg);font:15px/1.55 "Pretendard","Apple SD Gothic Neo","Malgun Gothic",system-ui,sans-serif;letter-spacing:-.025em;font-variant-numeric:tabular-nums;word-break:keep-all;overflow-wrap:anywhere}
 [hidden]{display:none!important}
-#entry fieldset{min-width:0;border:1px solid var(--line);border-radius:12px;margin:0 0 20px;padding:16px}
-#entry legend{padding:0 8px;font-weight:600}
-#purchase{margin-bottom:16px;border:1px solid var(--line);border-radius:10px}
-#purchase summary{margin:0;padding:11px 14px;color:var(--blue);font-weight:600}
-#purchase summary small{display:inline-block;max-width:100%;padding-left:10px;text-wrap:balance}
-#purchase[open] summary small,#purchase summary small:empty{display:none}
-#purchase fieldset{margin:0;padding:4px 14px 0;border:0}
+#entry>details{margin-bottom:16px;border:1px solid var(--line);border-radius:10px}
+#entry>details summary{margin:0;padding:11px 14px;color:var(--blue);font-weight:600}
+#entry>details summary small{display:inline-block;max-width:100%;padding-left:10px;text-wrap:balance}
+#entry>details[open] summary small,#entry>details summary small:empty{display:none}
+#entry fieldset{min-width:0;margin:0;padding:4px 14px 0;border:0}
+#debit:not(:empty){display:block;margin-bottom:16px}
 #purchase [name=preview]{min-height:44px}
 #preview{margin:16px 0 22px;scroll-margin-top:80px}
 #preview h3{margin:16px 0 8px}

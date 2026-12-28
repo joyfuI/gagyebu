@@ -14,10 +14,16 @@ if (entry?.elements.kind) {
   const output = document.querySelector("#difference");
   const accountHint = document.querySelector("#account-hint");
   const refundHint = document.querySelector("#refund-hint");
+  const cost = document.querySelector("#transfer-cost");
+  const costFields = cost.querySelector("fieldset");
+  const costSummary = cost.querySelector("summary small");
+  const extraCategory = entry.elements.extra_category;
   const purchase = document.querySelector("#purchase");
   const cardFields = purchase.querySelector("fieldset");
   const cardSummary = purchase.querySelector("summary small");
-  purchase.addEventListener("invalid", () => { purchase.open = true; }, true);
+  for (const section of [cost, purchase]) {
+    section.addEventListener("invalid", () => { section.open = true; }, true);
+  }
   total.setAttribute("aria-describedby", [total.getAttribute("aria-describedby"), refundHint.id].filter(Boolean).join(" "));
   const kind = () => entry.elements.kind.value || "expense";
   const date = entry.elements.date;
@@ -53,11 +59,18 @@ if (entry?.elements.kind) {
       option.disabled = !allowCard;
       if (!allowCard && option.selected) option.parentElement.closest("select").value = "";
     }
-    const cost = document.querySelector("#transfer-cost");
-    cost.hidden = cost.disabled = !transfer || !single;
-    entry.elements.extra_category.required = !cost.disabled && !!amountOf(entry.elements.extra);
-    document.querySelector("#debit").textContent = total.value ?
-      "실제 출금·청구액 " + won(amount + amountOf(entry.elements.extra)) : "";
+    cost.hidden = costFields.disabled = !transfer || !single;
+    const extra = amountOf(entry.elements.extra);
+    const hasExtra = !cost.hidden && !!extra;
+    extraCategory.required = hasExtra;
+    const debit = total.value && total.validity.valid && entry.elements.extra.validity.valid ? won(amount + extra) : "";
+    document.querySelector("#debit").textContent = debit ? "실제 출금·청구액 " + debit : "";
+    const costTerms = [];
+    if (hasExtra) {
+      costTerms.push(categoryLabel(extraCategory) + " " + (extra > 0 ? "+" : "") + won(extra));
+      if (debit) costTerms.push((right?.credit ? "청구 " : "출금 ") + debit);
+    }
+    costSummary.textContent = costTerms.join(" · ");
     const priced = amount > 0 || (repeat && !total.value);
     purchase.hidden = cardFields.disabled = !expense || !single || !priced || right?.group !== "card";
     const discount = amountOf(entry.elements.discount);
@@ -73,8 +86,7 @@ if (entry?.elements.kind) {
     if (installment) terms.push(months + "개월" + (rate ? " · 연\u00a0" + rate + "%" : " 무이자"));
     cardSummary.textContent = purchase.hidden ? "" : terms.join(" · ");
     if (repeat) {
-      total.required = !single || (!cost.disabled && !!amountOf(entry.elements.extra)) ||
-        (!purchase.hidden && (!!discount || installment));
+      total.required = !single || hasExtra || (!purchase.hidden && (!!discount || installment));
     }
     const sums = sides.map(side => {
       const split = side.querySelectorAll(".part").length > 1;
@@ -249,10 +261,12 @@ if (entry?.elements.kind) {
   });
   entry.addEventListener("reset", () => {
     document.querySelector("#preview")?.remove();
-    purchase.open = false;
+    cost.open = purchase.open = false;
     requestAnimationFrame(() => {
+      formatAmount(entry.elements.extra);
+      formatAmount(entry.elements.discount);
       draw(rows);
-      updateCategoryPath(entry.elements.extra_category);
+      updateCategoryPath(extraCategory);
       if (date) refreshDayEntries();
     });
   });
@@ -282,9 +296,10 @@ if (entry?.elements.kind) {
         fields[name].value = item[name] ?? "";
         if (fields[name].hasAttribute("data-won")) formatAmount(fields[name]);
       }
-      fields.extra_category.value = item.extra_category ?? "";
-      updateCategoryPath(fields.extra_category);
+      extraCategory.value = item.extra_category ?? "";
+      updateCategoryPath(extraCategory);
       draw(item.rows);
+      cost.open = Boolean(costSummary.textContent);
       purchase.open = Boolean(cardSummary.textContent);
       warning.textContent = item.warning;
       warning.hidden = !item.warning;
@@ -380,5 +395,6 @@ if (entry?.elements.kind) {
     });
   }
   draw(rows);
+  if (costSummary.textContent) cost.open = true;
   if (cardSummary.textContent) purchase.open = true;
 }

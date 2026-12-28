@@ -68,14 +68,16 @@
   </div>
   <output id="difference" aria-live="polite"></output>
   {% if linked %}<p class="alert">할부·할인 결제의 환불은 환불일에 별도 음수 지출로 작성하세요.</p>{% endif %}
-  <fieldset id="transfer-cost" hidden disabled>
-    <legend>이체 추가 금액</legend>
-    <div class="grid">
-      {% include "ledger/field.html" with field=form.extra %}
-      {% include "ledger/field.html" with field=form.extra_category %}
-    </div>
-    <output id="debit"></output>
-  </fieldset>
+  <details id="transfer-cost" hidden{% if form.extra.errors or form.extra_category.errors %} open{% endif %}>
+    <summary id="transfer-cost-label">이체 추가 금액 <small></small></summary>
+    <fieldset aria-labelledby="transfer-cost-label" disabled>
+      <div class="grid">
+        {% include "ledger/field.html" with field=form.extra %}
+        {% include "ledger/field.html" with field=form.extra_category %}
+      </div>
+      <output id="debit"></output>
+    </fieldset>
+  </details>
   <details id="purchase" hidden{% if preview or change or form.discount.errors or form.months.errors or form.rate.errors %} open{% endif %}>
     <summary id="purchase-label">카드 할인<span>·할부</span> <small></small></summary>
     <fieldset aria-labelledby="purchase-label" disabled>

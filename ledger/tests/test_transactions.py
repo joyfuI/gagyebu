@@ -60,6 +60,17 @@ class TransactionsTests(LedgerTestCase):
         self.client.post(self.url("delete_entry", entry.pk), dict(version=2))
         self.assertEqual(services.balances(self.book, DAY)["net"], -100)
 
+    def test_transfer_cost_opens_for_field_errors(self):
+        url = self.url("write")
+        self.assertContains(self.client.get(url), '<details id="transfer-cost" hidden>')
+        data = dict(kind="transfer", date=DAY, amount=10000, left=f"a{self.cash.pk}", left_amount=10000,
+                    right=f"a{self.bank.pk}", right_amount=10000, extra=300, extra_category=f"a{self.food.pk}")
+        for changes in ({"extra": "1,00"}, {"extra_category": f"a{self.cash.pk}"}):
+            with self.subTest(changes=changes):
+                response = self.client.post(url, data | changes)
+                self.assertContains(response, '<details id="transfer-cost" hidden open>')
+        self.assertFalse(self.book.entries.exists())
+
     def test_signed_income_and_transfer_costs(self):
         salary = self.book.accounts.get(name="급여")
         for n in (10000, -1000):

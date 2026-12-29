@@ -91,6 +91,7 @@ class Account(AccountPeriod):
                                related_name="children", verbose_name="대분류")
     position = models.PositiveIntegerField("정렬 순서", default=0)
     memo = models.TextField("메모", blank=True)
+    show_in_assets = models.BooleanField("자산 현황에 표시", default=True)
     # 수입·지출 분류에만 사용한다.
     active = models.BooleanField("사용 중", default=True)
 
@@ -132,6 +133,10 @@ class Card(AccountPeriod):
     class Meta:
         ordering = ["position", "id"]
         unique_together = ("book", "name")
+
+    @property
+    def show_in_assets(self):
+        return (self.liability or self.bank).show_in_assets
 
     def __str__(self):
         return self.name

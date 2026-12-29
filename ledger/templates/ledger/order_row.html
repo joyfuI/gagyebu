@@ -9,6 +9,7 @@
   <div class="order-label">
     <strong>{{ item.name }}</strong>
     {% if item.status == '시작 예정' %}<span class="tag upcoming">시작 예정</span>{% endif %}
+    {% if item.show_in_assets == False %}<span class="tag status">현황 숨김</span>{% endif %}
     {% if section == 'cards' %}
       <small>{{ item.get_kind_display }} · <span data-issuer="{{ item.issuer }}">{{ item.issuer }}</span></small>
     {% elif section == 'templates' %}

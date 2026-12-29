@@ -673,7 +673,10 @@ def edit_schedule(request, pk, card_id):
 
 def managed(book, section):
     if section == "cards":
-        return book.cards.select_related("bank", "liability")
+        return book.cards.filter(
+            Q(kind="credit", liability__book=book, liability__kind="credit") | Q(kind="debit", liability=None),
+            bank__book=book, bank__kind="bank",
+        ).select_related("bank", "liability")
     kinds = CATEGORIES if section == "categories" else ACCOUNT_KINDS
     return book.accounts.filter(kind__in=kinds)
 

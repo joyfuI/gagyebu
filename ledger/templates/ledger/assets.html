@@ -12,6 +12,9 @@
   <div>총부채<strong>{{ debt|won }}</strong></div>
   <div>순자산<strong>{{ net|won }}</strong><small>전월 말 대비 {% if change > 0 %}+{% endif %}{{ change|won }}</small></div>
 </div>
+{% if hidden.assets or hidden.debts %}
+<small>{% if hidden.assets %}자산 {{ hidden.assets }}개{% endif %}{% if hidden.assets and hidden.debts %} · {% endif %}{% if hidden.debts %}부채 {{ hidden.debts }}개{% endif %}가 목록에서 제외되었습니다.</small>
+{% endif %}
 {% if closed_count or show_closed %}
 <div class="closure-filter">
   {% if closed_count %}<small>잔액이 0원인 종료 계정 {{ closed_count }}개 · 전월 대비 증감에 포함</small>{% endif %}

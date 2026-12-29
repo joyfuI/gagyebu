@@ -257,6 +257,8 @@ def set_bank_choices(form, book, *, linking=False):
     banks = book.accounts.filter(kind="bank")
     # 날짜를 바꿔도 새로고침 없이 통장 목록을 갱신한다.
     form.bank_options = {"today": today, "banks": [choice_data(b.pk, b) for b in banks]}
+    if linking:
+        form.bank_options["visible_banks"] = [str(b.pk) for b in banks if b.show_in_assets]
     valid = [b.pk for b in banks if b.usable_on(reference) and (
         not linking or not b.closed or (closed and closed <= b.closed)
     )]
@@ -364,6 +366,8 @@ class BookForm(forms.ModelForm):
 class PeriodForm(BookForm):
     started = Day(label="시작일", initial=timezone.localdate)
     closed = Day(label="종료일", required=False, help_text="마지막으로 거래할 수 있는 날입니다. 비우면 다시 사용할 수 있습니다.")
+    show_in_assets = Account._meta.get_field("show_in_assets").formfield(
+        help_text="체크를 해제하면 자산 현황 목록에서 제외됩니다. 거래 기록에는 영향을 주지 않습니다.")
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -405,7 +409,7 @@ class AccountForm(PeriodForm):
 
     class Meta:
         model = Account
-        fields = ["kind", "name", "started", "closed", "initial_amount", "memo"]
+        fields = ["kind", "name", "started", "closed", "initial_amount", "memo", "show_in_assets"]
         widgets = {"memo": forms.Textarea(attrs={"rows": 2})}
         help_texts = {
             "kind": "저축은 수입과 이체에, 대여금(빌려준 돈)과 대출(빌린 돈)은 이체에만 사용할 수 있습니다.",
@@ -507,7 +511,7 @@ class CardForm(PeriodForm):
     class Meta:
         model = Card
         fields = ["kind", "name", "issuer", "custom_issuer", "started", "closed", "bank",
-                  "due_day", "initial_amount", "closing_day", "memo"]
+                  "due_day", "initial_amount", "closing_day", "memo", "show_in_assets"]
         widgets = {"memo": forms.Textarea(attrs={"rows": 2})}
         help_texts = {
             "bank": "카드를 연결하려면 자산 계정에서 입출금통장을 먼저 추가하세요.",
@@ -523,6 +527,7 @@ class CardForm(PeriodForm):
         set_bank_choices(self, book, linking=True)
         if self.instance.pk:
             self.fields["kind"].disabled = True
+            self.initial["show_in_assets"] = self.instance.show_in_assets
             if self.instance.issuer not in CARD_ISSUERS:
                 self.initial.update(issuer="other", custom_issuer=self.instance.issuer)
             line = opening_line(self.instance.liability)
@@ -536,6 +541,13 @@ class CardForm(PeriodForm):
                 kind="credit", bank__book=book, bank__kind="bank",
             )
             self.bank_options["sources"] = list(sources.values("name", "issuer", "bank_id", "closing_day", "due_day"))
+        visibility = self.fields["show_in_assets"]
+        self.bank_options["credit_hint"] = visibility.help_text
+        self.bank_options["debit_hint"] = "체크카드는 연결계좌의 자산 현황 표시 설정을 따릅니다."
+        if self["kind"].value() == "debit":
+            visibility.disabled = True
+            visibility.help_text = self.bank_options["debit_hint"]
+            self.initial["show_in_assets"] = str(self["bank"].value()) in self.bank_options["visible_banks"]
 
     def clean(self):
         data = super().clean()
@@ -563,6 +575,7 @@ class CardForm(PeriodForm):
         liability = card.liability or Account(book=card.book, kind="credit")
         liability.name = card.name
         liability.started, liability.closed = card.started, card.closed
+        liability.show_in_assets = self.cleaned_data["show_in_assets"]
         liability.save()
         card.liability = liability
         card.save()

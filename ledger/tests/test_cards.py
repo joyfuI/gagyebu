@@ -157,8 +157,8 @@ class CardsTests(LedgerTestCase):
                            liability=other.accounts.create(kind="credit", name="비공개"))
         page = self.client.get(self.url("cards_add"))
         self.assertContains(page, "설정 가져오기")
-        self.assertEqual([field.label for field in page.context["form"]][-5:],
-                         ["연결계좌", "결제일", "초기 미결제액", "마감일", "메모"])
+        self.assertEqual([field.label for field in page.context["form"]][-6:],
+                         ["연결계좌", "결제일", "초기 미결제액", "마감일", "메모", "자산 현황에 표시"])
         self.assertEqual(page.context["form"].bank_options["sources"], [
             dict(name="신용", issuer="신한카드", bank_id=self.bank.pk, closing_day=31, due_day=14),
             dict(name="다른 신용", issuer="지역은행", bank_id=self.bank.pk, closing_day=31, due_day=17),
@@ -231,6 +231,60 @@ class CardsTests(LedgerTestCase):
         self.assertEqual(card.issuer, "비씨카드")
         self.assertEqual(self.client.get(edit).context["form"]["issuer"].value(), "비씨카드")
 
+    def test_hidden_credit_card_can_be_paid_and_restored(self):
+        add = self.url("cards_add")
+        self.assertTrue(self.client.get(add).context["form"]["show_in_assets"].value())
+        data = dict(kind="credit", name="업무용", issuer="신한카드", started=DAY,
+                    bank=self.bank.pk, closing_day=31, due_day=14)
+        self.assertContains(self.client.post(add, data, follow=True), "현황 숨김")
+        card = self.book.cards.get(name=data["name"])
+        edit = self.url("cards_edit", card.pk)
+        self.assertFalse(self.client.get(edit).context["form"]["show_in_assets"].value())
+        self.spend(500, card=card)
+        self.spend(100)
+        page = self.client.get(self.url("assets"), {"date": DAY})
+        self.assertNotContains(page, card.name)
+        self.assertContains(page, "부채 1개가 목록에서 제외되었습니다.")
+        self.assertEqual((page.context["debt"], page.context["change"]), (100, -100))
+        services.pay(self.book, self.user, card.statements.get().pk, self.bank, 200, DAY)
+        self.assertEqual(services.balances(self.book, DAY)["net"], -300)
+        self.assertEqual(self.client.post(edit, dict(data, show_in_assets="on")).status_code, 302)
+        self.assertEqual(services.balances(self.book, DAY)["net"], -600)
+
+    def test_debit_visibility_follows_bank_and_cannot_change_it(self):
+        self.bank.show_in_assets = False
+        self.bank.save()
+        debit = self.book.cards.create(kind="debit", name="체크", issuer="우리카드", bank=self.bank)
+        url = self.url("cards_edit", debit.pk)
+        page = self.client.get(url)
+        field = page.context["form"]["show_in_assets"]
+        self.assertTrue(field.field.disabled)
+        self.assertFalse(field.value())
+        self.assertContains(page, "체크카드는 연결계좌의 자산 현황 표시 설정을 따릅니다.")
+        data = dict(name=debit.name, issuer=debit.issuer, started=DAY, bank=self.bank.pk, show_in_assets="on")
+        other = self.book.accounts.create(kind="bank", name="표시 통장")
+        invalid = self.client.post(url, dict(data, name="", bank=other.pk))
+        self.assertTrue(invalid.context["form"]["show_in_assets"].value())
+        self.assertEqual(self.client.post(url, data).status_code, 302)
+        self.bank.refresh_from_db()
+        self.assertFalse(self.bank.show_in_assets)
+        credit = self.client.get(self.url("cards_edit", self.card.pk)).context["form"]
+        self.assertTrue(credit["show_in_assets"].value())
+        self.assertEqual(services.balances(self.book, DAY)["hidden"], {"assets": 1, "debts": 0})
+
+    def test_cannot_hide_another_books_card_liability(self):
+        other = Book.objects.create(name="다른 장부")
+        liability = other.accounts.create(kind="credit", name="다른 카드부채")
+        self.card.liability = liability
+        self.card.save()
+        edit = self.url("cards_edit", self.card.pk)
+        self.assertEqual(self.client.get(edit).status_code, 404)
+        data = dict(name=self.card.name, issuer=self.card.issuer, started=DAY,
+                    bank=self.bank.pk, closing_day=31, due_day=14)
+        self.assertEqual(self.client.post(edit, data).status_code, 404)
+        liability.refresh_from_db()
+        self.assertTrue(liability.show_in_assets)
+
     def test_card_creation_and_debit(self):
         kind = self.client.get(self.url("cards_add")).context["form"]["kind"]
         self.assertEqual(list(kind.field.choices), [("credit", "신용카드"), ("debit", "체크카드")])
@@ -250,7 +304,7 @@ class CardsTests(LedgerTestCase):
         self.spend(-40, card=card)
         self.assertEqual(services.balances(self.book, DAY)["total"], -50)
         self.assertFalse(card.statements.exists())
-        data.update(kind="credit", name="추가", initial_amount=300, closing_day=15, due_day=28)
+        data.update(kind="credit", name="추가", initial_amount=300, closing_day=15, due_day=28, show_in_assets="on")
         self.assertEqual(self.client.post(self.url("cards_add"), data).status_code, 302)
         extra = self.book.cards.get(name="추가")
         self.assertTrue(extra.liability_id)
@@ -277,7 +331,7 @@ class CardsTests(LedgerTestCase):
         add = self.url("cards_add")
         self.assertNotIn("initial_day", self.client.get(add).context["form"].fields)
         data = dict(kind="credit", name="신규", issuer="신한카드", bank=self.bank.pk,
-                    started=start, closing_day=31, due_day=14, initial_amount="300,000")
+                    started=start, closing_day=31, due_day=14, initial_amount="300,000", show_in_assets="on")
         self.assertEqual(self.client.post(add, dict(data, initial_day=january)).status_code, 302)
         card = self.book.cards.get(name="신규")
         edit = self.url("cards_edit", card.pk)

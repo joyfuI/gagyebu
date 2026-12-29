@@ -111,13 +111,25 @@ for (const input of document.querySelectorAll("input[data-keep]")) {
 
 const bankOptions = document.querySelector("#bank-options");
 if (bankOptions) {
-  const {today, banks, sources} = JSON.parse(bankOptions.textContent);
+  const {today, banks, sources, visible_banks, credit_hint, debit_hint} = JSON.parse(bankOptions.textContent);
   const select = document.querySelector("select[name=bank]");
   const fields = select.form.elements;
   const copy = document.querySelector("#copy-settings");
   const source = copy?.querySelector("select");
   const status = copy?.querySelector("small");
   const hint = status?.textContent;
+  const visibility = fields.show_in_assets;
+  let creditVisible = true;
+  function updateVisibility() {
+    if (!visibility.disabled) creditVisible = visibility.checked;
+    visibility.disabled = cardKind.value === "debit";
+    visibility.checked = visibility.disabled ? visible_banks.includes(select.value) : creditVisible;
+    document.querySelector("#id_show_in_assets_helptext").textContent = visibility.disabled ? debit_hint : credit_hint;
+  }
+  if (cardKind) {
+    cardKind.addEventListener("change", updateVisibility);
+    select.addEventListener("change", updateVisibility);
+  }
   function updateSources() {
     const issuer = fields.issuer.value === "other" ? fields.custom_issuer.value.trim() : fields.issuer.value;
     const availableBanks = new Set([...select.options].map(option => option.value));
@@ -155,6 +167,7 @@ if (bankOptions) {
       if (cardKind && bank.closed && (!closed || closed > bank.closed)) continue;
       select.add(new Option(bank.name, bank.key, false, String(bank.key) === selected));
     }
+    if (cardKind) updateVisibility();
     if (copy) updateSources();
   }
   for (const field of [fields.date, fields.started, fields.closed]) {

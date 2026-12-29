@@ -89,6 +89,7 @@
     <th scope="row">
       {% if section == 'categories' %}{% with category=item %}{% partial category %}{% endwith %}{% else %}{{ item.name }}{% endif %}
       {% if item.status == '시작 예정' %}<span class="tag upcoming">시작 예정</span>{% endif %}
+      {% if item.show_in_assets == False %}<span class="tag status">현황 숨김</span>{% endif %}
       {% if section != 'categories' and item.memo %}<small>{{ item.memo|linebreaksbr }}</small>{% endif %}
       {% if section == 'cards' %}
         <small class="period">

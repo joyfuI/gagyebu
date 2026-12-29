@@ -61,6 +61,10 @@ input::placeholder,textarea::placeholder{color:#738199}
 .hint,.helptext,small{color:var(--soft);font-size:14px;display:block;font-weight:400}
 .helptext{font-size:13px;margin-top:5px}
 #accounts:not(:has(option[value=loan]:checked)) [data-field=initial_amount] .helptext{display:none}
+[data-field=show_in_assets]{display:grid;grid-template-columns:auto 1fr;align-items:center;column-gap:8px}
+[data-field=show_in_assets] input{grid-area:1/1;margin:0}
+[data-field=show_in_assets] label{grid-area:1/2;cursor:pointer}
+[data-field=show_in_assets] .helptext{grid-column:1/-1}
 .stack{display:grid;gap:20px}
 .brand{display:flex;gap:10px;align-items:center;font-size:23px;font-weight:750;letter-spacing:-.06em;color:white}
 .brand:hover,nav a:hover{text-decoration:none}
@@ -332,7 +336,8 @@ tbody .transaction-count,tbody .transaction-count a{font-weight:400}
 .transaction-count a{display:inline-block;padding:3px 4px;margin:-3px -4px}
 .management .mobile-label{display:none}
 .management .missing{color:var(--soft)}
-.tag.upcoming{min-height:22px;padding:2px 7px;border-radius:6px;font-size:12px;vertical-align:middle;background:var(--sky);color:var(--blue)}
+.tag.upcoming,.tag.status{min-height:22px;padding:2px 7px;border-radius:6px;font-size:12px;vertical-align:middle}
+.tag.upcoming{background:var(--sky);color:var(--blue)}
 .management .manage-links{width:1%;text-align:right;white-space:nowrap}
 .manage-links a{display:inline-flex;align-items:center;justify-content:center;min-height:32px;padding-inline:5px;color:var(--blue);font-size:13px}
 .templates tbody th:first-child{width:28%}

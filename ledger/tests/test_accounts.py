@@ -44,7 +44,8 @@ class AccountsTests(LedgerTestCase):
     def test_signed_opening_amounts(self):
         for kind in ("bank", "loan"):
             with self.subTest(kind=kind):
-                data = dict(kind=kind, name="초기 잔액 확인", started=DAY, initial_amount="-1,234,567")
+                data = dict(kind=kind, name="초기 잔액 확인", started=DAY, initial_amount="-1,234,567",
+                            show_in_assets="on")
                 self.assertEqual(self.client.post(self.url("accounts_add"), data).status_code, 302)
                 account = self.book.accounts.get(kind=kind, name=data["name"])
                 url = self.url("accounts_edit", account.pk)
@@ -271,7 +272,7 @@ class AccountsTests(LedgerTestCase):
         self.assertEqual(response.context["items"], [cash, self.cash, second, self.bank])
         self.assertEqual([a.position for a in response.context["items"]], [0, 9, 0, 1])
         self.assertEqual(self.client.post(self.url("accounts_add"), dict(
-            kind="bank", name="새 통장", started=DAY, initial_amount=0)).status_code, 302)
+            kind="bank", name="새 통장", started=DAY, initial_amount=0, show_in_assets="on")).status_code, 302)
         self.assertEqual(self.book.accounts.get(name="새 통장").position, 2)
         banks = ["생활비 통장", "주거래 통장", "새 통장"]
         choices = self.client.get(self.url("write")).context["payload"]["choices"]
@@ -301,7 +302,7 @@ class AccountsTests(LedgerTestCase):
         self.assertEqual(self.client.post(url, data).status_code, 403)
 
     def test_asset_debt_income_transfer(self):
-        data = dict(kind="loan", name="대출", started="2026-11-01", initial_amount="-500")
+        data = dict(kind="loan", name="대출", started="2026-11-01", initial_amount="-500", show_in_assets="on")
         self.assertEqual(self.client.post(self.url("accounts_add"), data).status_code, 302)
         debt = self.book.accounts.get(name="대출")
         self.assertEqual(services.balances(self.book, DAY)["net"], -500)
@@ -365,7 +366,7 @@ class AccountsTests(LedgerTestCase):
     def test_change_kind_preserves_postings_and_rejects_conflicts(self):
         url = self.url("accounts_edit", self.cash.pk)
         self.book.accounts.create(kind="voucher", name="상품권", position=5)
-        data = dict(name=self.cash.name, started=DAY, initial_amount=200)
+        data = dict(name=self.cash.name, started=DAY, initial_amount=200, show_in_assets="on")
         entry = services.record(self.book, self.user, "expense", DAY, "", [
             [(f"a{self.food.pk}", 50)], [(f"a{self.cash.pk}", 50)]])
         line = entry.lines.get(account=self.cash)
@@ -402,6 +403,51 @@ class AccountsTests(LedgerTestCase):
             ("현금", 0, 0), ("입출금통장", 900, -100), ("대여금", 100, 100),
             ("대출", 300, 0), ("카드부채", 50, 50)])
         self.assertEqual((page.context["net"], page.context["change"]), (650, -50))
+
+    def test_asset_visibility_changes_both_months_without_changing_postings(self):
+        started = date(2026, 11, 30)
+        url = self.url("accounts_edit", self.bank.pk)
+        data = dict(kind="bank", name=self.bank.name, started=started, initial_amount=800)
+        services.set_opening(self.bank, self.user, 800, started)
+        other = self.book.accounts.create(kind="bank", name="여유 통장")
+        services.set_opening(other, self.user, 200, started)
+        self.assertTrue(self.client.get(self.url("accounts_add")).context["form"]["show_in_assets"].value())
+        self.assertContains(self.client.post(url, data, follow=True), "현황 숨김")
+        self.assertFalse(self.client.get(url).context["form"]["show_in_assets"].value())
+        services.record(self.book, self.user, "transfer", DAY, "", [
+            [(f"a{other.pk}", 100)], [(f"a{self.bank.pk}", 100)]])
+        self.assertEqual(services.balances(self.book, started)["total"], 200)
+        page = self.client.get(self.url("assets"), {"date": DAY})
+        self.assertContains(page, "자산 1개가 목록에서 제외되었습니다.")
+        self.assertNotContains(page, self.bank.name)
+        group = next(g for g in page.context["assets"] if g["name"] == "입출금통장")
+        self.assertEqual((group["current"], group["change"]), (300, 100))
+        self.assertEqual((page.context["net"], page.context["change"]), (300, 100))
+        self.assertEqual(self.client.post(url, dict(data, show_in_assets="on")).status_code, 302)
+        summary = services.balances(self.book, DAY)
+        self.assertEqual((summary["total"], summary["change"]), (1000, 0))
+        self.assertEqual(self.bank.lines.count(), 2)
+
+    @patch("ledger.views.timezone.localdate", return_value=DAY + timedelta(days=1))
+    def test_hidden_accounts_stay_excluded_when_showing_closed_accounts(self, _today):
+        self.book.accounts.filter(pk=self.cash.pk).update(closed=DAY)
+        self.book.accounts.filter(kind__in=["bank", "cash", "credit"]).update(show_in_assets=False)
+        loan = self.book.accounts.create(kind="loan", name="대출", show_in_assets=False)
+        services.set_opening(loan, self.user, -500, DAY)
+        self.book.accounts.create(kind="bank", name="예정", started=DAY + timedelta(days=2), show_in_assets=False)
+        Book.objects.create(name="다른 장부").accounts.create(kind="bank", name="통장", show_in_assets=False)
+        self.spend(150)
+        self.book.members.update(role="viewer")
+        page = self.client.get(self.url("assets"), {"date": DAY + timedelta(days=1), "show_closed": 1})
+        self.assertContains(page, "자산 2개 · 부채 2개가 목록에서 제외되었습니다.")
+        self.assertContains(page, "표시할 자산 계정이 없습니다.")
+        self.assertContains(page, "표시할 부채 계정이 없습니다.")
+        self.assertEqual(page.context["closed_count"], 0)
+        self.assertEqual((page.context["debt"], page.context["net"], page.context["change"]), (0, 0, 0))
+        self.assertContains(self.client.get(self.url("accounts"), {"archived": 1}), "현황 숨김")
+        for section, item in (("accounts", self.cash), ("cards", self.card)):
+            url = self.url(section + "_edit", item.pk)
+            self.assertEqual(self.client.post(url, {"show_in_assets": "on"}).status_code, 403)
 
     def test_management_labels_and_required_inputs(self):
         for name in ("accounts_add", "cards_add", "categories_add"):
@@ -466,7 +512,7 @@ class AccountsTests(LedgerTestCase):
 
     def test_closing_checks_balance_dates_and_past_totals(self):
         started = date(2026, 11, 1)
-        data = dict(kind="saving", name="정기예금", started=started, initial_amount=500)
+        data = dict(kind="saving", name="정기예금", started=started, initial_amount=500, show_in_assets="on")
         result = self.client.post(self.url("accounts_add"), dict(data, closed=DAY))
         self.assertTrue(result.context["form"].has_error("closed"))
         self.assertFalse(self.book.entries.exists())

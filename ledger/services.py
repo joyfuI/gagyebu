@@ -719,14 +719,18 @@ def balances(book, day, *, show_closed=False):
     ).order_by("position", "id")
     by_kind = defaultdict(list)
     closed_count = 0
+    hidden = {"assets": 0, "debts": 0}
     for account in accounts:
+        if not account.show_in_assets:
+            hidden["debts" if account.liability else "assets"] += 1
+            continue
         if account.liability:
             account.current *= -1
             account.prior *= -1
         account.change = account.current - account.prior
         account.status = account.status_on(day)
-        account.hidden = account.status == "종료" and account.current == 0
-        closed_count += int(account.hidden)
+        account.closed_empty = account.status == "종료" and account.current == 0
+        closed_count += int(account.closed_empty)
         by_kind[account.kind].append(account)
 
     def groups(kinds):
@@ -743,8 +747,8 @@ def balances(book, day, *, show_closed=False):
     # 종료 계정의 전월 잔액도 증감에 포함한 뒤 화면에서만 숨긴다.
     if not show_closed and closed_count:
         for group in assets + debts:
-            group["accounts"] = [a for a in group["accounts"] if not a.hidden]
+            group["accounts"] = [a for a in group["accounts"] if not a.closed_empty]
         assets = [g for g in assets if g["accounts"]]
         debts = [g for g in debts if g["accounts"]]
     return dict(assets=assets, debts=debts, total=total, debt=debt, net=total - debt,
-                change=change, closed_count=closed_count, show_closed=show_closed)
+                change=change, hidden=hidden, closed_count=closed_count, show_closed=show_closed)

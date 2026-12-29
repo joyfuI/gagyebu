@@ -1,7 +1,7 @@
 {% extends "ledger/reports/base.html" %}
 {% load dates money %}
 {% block report %}
-<p class="hint">{{ month|iso_date }} ~ {{ end|iso_date }} · 그래프 조각에 마우스를 올리거나 터치해 금액과 비율을 확인하세요. 제목이나 합계를 선택하면 상세 표가 열립니다.</p>
+<p class="hint">{{ month|iso_date }} ~ {{ end|iso_date }}</p>
 <div class="rings" id="composition" tabindex="-1">
   {% for key, chart in charts.items %}
   <a class="ring-card" href="{% if key != kind %}{% querystring kind=key category=None %}{% endif %}#breakdown" {% if key == kind %}aria-current="true"{% endif %}>

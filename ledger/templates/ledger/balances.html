@@ -11,7 +11,11 @@
         <td class="numeric">{% if group.change > 0 %}+{% endif %}{{ group.change|won }}</td>
       </tr>
       {% for a in group.accounts %}
-      <tr><td><a href="{% url 'history' book.pk %}?account={{ a.pk }}&amp;period=until&amp;end={{ day|iso_date }}">{{ a.name }}</a>
+      <tr><td>
+        {% if a.kind == "credit" and not a.card %}{{ a.name }}
+        {% else %}
+          <a href="{% url 'history' book.pk %}?{% if a.card %}card={{ a.card.pk }}{% else %}account={{ a.pk }}{% endif %}&amp;period=until&amp;end={{ day|iso_date }}">{{ a.name }}</a>
+        {% endif %}
         {% if not a.show_in_assets %}<span class="tag status">숨긴 계정</span>{% endif %}
         {% if a.status == '종료' %}<small>종료 {{ a.closed|iso_date }}{% if a.current %} · 잔액 확인{% endif %}</small>
         {% elif a.closed %}<small>종료일 {{ a.closed|iso_date }}</small>{% endif %}

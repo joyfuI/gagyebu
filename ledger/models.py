@@ -59,6 +59,7 @@ ASSETS = {
     "voucher": "선불금", "receivable": "대여금", "investment": "투자",
 }
 DEBTS = {"loan": "대출"}
+ACCOUNT_KINDS = {**ASSETS, **DEBTS}
 LIABILITIES = {**DEBTS, "credit": "카드부채"}
 CATEGORIES = {"expense": "지출", "income": "수입"}
 

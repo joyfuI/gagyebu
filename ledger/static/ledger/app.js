@@ -245,8 +245,11 @@ if (monthPicker) {
 }
 
 const filters = document.querySelector("form.filters");
+const accountFilters = ".filters #id_account, .filters #id_issuer, .filters #id_card";
 if (filters) {
   const {period, start, end} = filters.elements;
+  const fields = [...filters.querySelectorAll(accountFilters)];
+  const error = filters.querySelector("details [role=status]");
   const navigation = document.querySelector(".month:has([data-month-start])");
   const endDates = {range: filters.dataset.rangeEnd, until: filters.dataset.today};
   let previous = period.value;
@@ -264,38 +267,83 @@ if (filters) {
     end.previousElementSibling.textContent = mode === "until" ? "기준일" : "종료일";
   }
 
+  function choicesQuery() {
+    const params = new URLSearchParams({period: period.value});
+    for (const field of fields) params.set(field.name, field.value);
+    if (!start.disabled) params.set("start", start.value);
+    if (!end.disabled) params.set("end", end.value);
+    return params.toString();
+  }
+
+  let requested = choicesQuery();
+  let pending;
+  async function refreshChoices() {
+    const query = choicesQuery();
+    if (requested === query) return;
+    pending?.abort();
+    error.hidden = true;
+    requested = query;
+    if (!start.validity.valid || !end.validity.valid || (!start.disabled && start.value > end.value)) return;
+    pending = new AbortController();
+    const {signal} = pending;
+    try {
+      const response = await fetch(filters.dataset.choices + "?" + query, {signal});
+      if (!response.ok || response.redirected) throw new Error();
+      const doc = new DOMParser().parseFromString(await response.text(), "text/html");
+      if (signal.aborted) return;
+      const choices = fields.map(field => doc.getElementById(field.id));
+      if (choices.some((field, i) => !field || field.value !== fields[i].value)) throw new Error();
+      fields.forEach((field, i) => {
+        const selected = field.value;
+        field.replaceChildren(...choices[i].children);
+        field.value = selected;
+        updateSelectLabel(field);
+      });
+    } catch {
+      if (!signal.aborted) {
+        requested = null;
+        error.hidden = false;
+      }
+    }
+  }
+
   for (const radio of period) radio.addEventListener("change", showPeriod);
-  window.addEventListener("pageshow", showPeriod);
+  for (const field of [start, end]) field.addEventListener("input", refreshChoices);
+  for (const field of [...period, start, end, ...fields]) field.addEventListener("change", refreshChoices);
+  window.addEventListener("pageshow", () => {
+    showPeriod();
+    refreshChoices();
+  });
 }
 
 const categoryPaths = JSON.parse(document.querySelector("#category-paths")?.textContent || "{}");
 
-function categoryLabel(select) {
-  return categoryPaths[select.value] ?? select.selectedOptions[0]?.textContent ?? "";
+function selectedLabel(select, path = categoryPaths[select.value]) {
+  return path ?? select.selectedOptions[0]?.textContent ?? "";
 }
 
-function updateCategoryPath(select) {
-  const path = categoryPaths[select.value];
-  select.nextElementSibling.textContent = categoryLabel(select);
+function updateSelectLabel(select) {
+  const path = select.matches(accountFilters) ? null : categoryPaths[select.value];
+  select.nextElementSibling.textContent = selectedLabel(select, path);
   if (path) select.setAttribute("aria-description", path);
   else select.removeAttribute("aria-description");
 }
 
-function setupCategorySelect(select) {
+function setupWrappedSelect(select) {
   const box = document.createElement("span");
-  box.className = "category-select";
+  box.className = "wrapped-select";
   const text = document.createElement("span");
   text.setAttribute("aria-hidden", "true");
   select.before(box);
   box.append(select, text);
-  select.addEventListener("change", () => updateCategoryPath(select));
-  updateCategoryPath(select);
+  select.addEventListener("change", () => updateSelectLabel(select));
+  updateSelectLabel(select);
 }
 
-const categoryFields = document.querySelectorAll('#id_category, #id_extra_category, select[name^="category_"]');
-if (categoryFields.length) {
-  categoryFields.forEach(setupCategorySelect);
+const wrappedFields = document.querySelectorAll(`#id_category, #id_extra_category, select[name^="category_"], ${accountFilters}`);
+if (wrappedFields.length) {
+  wrappedFields.forEach(setupWrappedSelect);
   window.addEventListener("pageshow", () => {
-    document.querySelectorAll(".category-select select").forEach(updateCategoryPath);
+    document.querySelectorAll(".wrapped-select select").forEach(updateSelectLabel);
   });
 }

@@ -199,7 +199,8 @@ class CardsTests(LedgerTestCase):
         params = dict(month=DAY, issuer="신한카드")
         page = self.client.get(url, params)
         self.assertContains(page, 'data-issuer="신한카드"')
-        for label in ("전체 계정", "전체 분류", "전체 카드사", "전체 카드"):
+        self.assertContains(page, '<option value="신한카드" selected>신한카드</option>', count=1)
+        for label in ("전체 분류", "전체 자산 계정", "전체 카드사", "전체 카드"):
             self.assertContains(page, f">{label}</option>")
         self.assertEqual(page.context["expense"], 90)
         self.assertEqual(self.client.get(url, dict(params, card=debit.pk)).context["expense"], 80)

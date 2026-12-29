@@ -5,13 +5,13 @@ from django import forms
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import transaction
-from django.db.models import Q, Sum
+from django.db.models import Exists, OuterRef, Q, Sum
 from django.utils import timezone
 
 from .billing import check_installments
 from .defaults import CARD_ISSUERS
 from .models import (
-    ASSETS, CATEGORIES, DEBTS, HOLIDAYS, KINDS, LIABILITIES, MAX_WON, REPEATS, WEEKDAYS, Account, Card, TemplateLine,
+    ACCOUNT_KINDS, ASSETS, CATEGORIES, DEBTS, HOLIDAYS, KINDS, MAX_WON, REPEATS, WEEKDAYS, Account, Card, TemplateLine,
     date_limits,
 )
 from .services import (
@@ -296,8 +296,8 @@ class FilterForm(forms.Form):
     start = Day(label="시작일")
     end = Day(label="종료일")
     kind = forms.ChoiceField(label="유형", choices=[("", "전체 유형"), *KINDS.items()], required=False)
-    account = forms.ModelChoiceField(label="계정", queryset=Account.objects.none(), required=False, empty_label="전체 계정")
     category = forms.ModelChoiceField(label="분류", queryset=Account.objects.none(), required=False, empty_label="전체 분류")
+    account = forms.ModelChoiceField(label="자산 계정", queryset=Account.objects.none(), required=False, empty_label="전체 자산 계정")
     issuer = forms.ChoiceField(label="카드사", required=False)
     card = forms.ModelChoiceField(label="카드", queryset=Card.objects.none(), required=False, empty_label="전체 카드")
     minimum = Won(label="최소 금액", required=False, min_value=-MAX_WON)
@@ -313,13 +313,9 @@ class FilterForm(forms.Form):
         self.fields["end"].disabled = period == "all"
         if period == "until":
             self.fields["end"].label = "기준일"
-        account = self.fields["account"]
-        kinds = {**ASSETS, **LIABILITIES, "credit": "카드"}
-        account.queryset = book.accounts.filter(kind__in=kinds)
-        by_kind = {kind: [] for kind in kinds}
-        for item in account.queryset:
-            by_kind[item.kind].append((item.pk, item.name))
-        account.choices = [("", account.empty_label), *((kinds[k], rows) for k, rows in by_kind.items() if rows)]
+
+        self.fields["account"].queryset = book.accounts.filter(kind__in=ACCOUNT_KINDS)
+        self.fields["card"].queryset = book.cards.all()
 
         category = self.fields["category"]
         category.queryset = book.accounts.filter(
@@ -339,7 +335,40 @@ class FilterForm(forms.Form):
 
         issuers = book.cards.order_by("issuer").values_list("issuer", flat=True).distinct()
         self.fields["issuer"].choices = [("", "전체 카드사"), *((name, name) for name in issuers)]
-        self.fields["card"].queryset = book.cards.all()
+
+    def set_period_choices(self, entries, start, end, today):
+        if end:
+            overlap = Q(started=None) | Q(started__lte=end)
+            if start:
+                overlap &= Q(closed=None) | Q(closed__gte=start)
+            for name in ("account", "card"):
+                field = self.fields[name]
+                # 종료 후 카드 납부 등 사용 기간 밖에 기록된 거래도 검색할 수 있어야 한다.
+                used = entries.filter(**{f"lines__{name}": OuterRef("pk")})
+                visible = overlap | Exists(used)
+                if selected := self.cleaned_data.get(name):
+                    visible |= Q(pk=selected.pk)
+                field.queryset = field.queryset.filter(visible)
+
+        def closed(item):
+            return item.status_on(today) == "종료"
+
+        def option(item):
+            return item.pk, f"{item.name} (종료)" if closed(item) else item.name
+
+        account = self.fields["account"]
+        by_kind = {kind: [] for kind in ACCOUNT_KINDS}
+        for item in sorted(account.queryset, key=closed):
+            by_kind[item.kind].append(option(item))
+        account.choices = [("", account.empty_label), *((ACCOUNT_KINDS[k], rows) for k, rows in by_kind.items() if rows)]
+
+        card = self.fields["card"]
+        cards = sorted(card.queryset, key=closed)
+        card.choices = [("", card.empty_label), *(option(item) for item in cards)]
+        issuer = self.fields["issuer"]
+        visible_issuers = {item.issuer for item in cards}
+        visible_issuers.update(("", self.cleaned_data.get("issuer")))
+        issuer.choices = [choice for choice in issuer.choices if choice[0] in visible_issuers]
 
     def clean(self):
         data = super().clean()
@@ -422,7 +451,7 @@ class AccountForm(PeriodForm):
 
     def __init__(self, book, *args, **kwargs):
         super().__init__(book, *args, **kwargs)
-        self.fields["kind"].choices = {**ASSETS, **DEBTS}
+        self.fields["kind"].choices = ACCOUNT_KINDS
         if self.instance.pk:
             self.fields["kind"].choices = DEBTS if self.instance.liability else ASSETS
             line = opening_line(self.instance)

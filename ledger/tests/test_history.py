@@ -201,17 +201,127 @@ class HistoryTests(LedgerTestCase):
                         self.assertContains(page, f'href="?period=all&amp;kind=expense&amp;page={number}">{label}</a>')
                 self.assertContains(page, 'href="?period=all&amp;kind=expense&amp;page=3">3</a>')
 
+    def test_history_filter_order_and_asset_account_choices(self):
+        loan = self.book.accounts.create(kind="loan", name="대출금")
+        url = self.url("history")
+        page = self.client.get(url)
+        fields = page.context["form"].fields
+        order = ("category", "account", "issuer", "card", "minimum", "maximum")
+        positions = [page.text.index(f'name="{name}"') for name in order]
+        self.assertEqual(positions, sorted(positions))
+        self.assertEqual(fields["account"].label, "자산 계정")
+        self.assertEqual(dict(fields["account"].choices)["대출"], [(loan.pk, loan.name)])
+        invalid = self.client.get(url, {"account": self.card.liability_id})
+        self.assertTrue(invalid.context["form"].has_error("account"))
+
+    @patch("ledger.views.timezone.localdate", return_value=DAY)
+    def test_history_marks_closed_accounts_and_cards_as_of_today(self, today):
+        bank = self.book.accounts.create(kind="bank", name="생활비 통장", closed=DAY)
+        debit = self.book.cards.create(kind="debit", name="체크", bank=bank, issuer="은행", closed=DAY)
+        credit = self.credit_card("보조", closed=DAY)
+        entry = self.spend(card=debit)
+        params = dict(start=DAY, end=DAY, account=bank.pk, card=debit.pk)
+        url = self.url("history")
+        self.assertNotContains(self.client.get(url, params), " (종료)")
+        today.return_value = DAY + timedelta(days=1)
+        page = self.client.get(url, params)
+        for item in (bank, debit):
+            self.assertContains(page, f'<option value="{item.pk}" selected>{item.name} (종료)</option>')
+        self.assertContains(page, f'<option value="{credit.pk}">{credit.name} (종료)</option>')
+        self.assertContains(page, " (종료)", count=3)
+        self.assertEqual(list(page.context["transactions"]), [entry])
+
+    @patch("ledger.views.timezone.localdate", return_value=DAY)
+    def test_history_places_closed_items_last_within_each_group(self, _today):
+        before = DAY - timedelta(days=1)
+        for kind in ("bank", "cash"):
+            self.book.accounts.create(kind=kind, name="이전", closed=before, position=1)
+            self.book.accounts.create(kind=kind, name="당일", closed=DAY, position=2)
+            self.book.accounts.create(kind=kind, name="예전", closed=before, position=0)
+        self.credit_card("이전", closed=before)
+        self.credit_card("당일", closed=DAY)
+        self.book.cards.create(kind="debit", bank=self.bank, name="예정", issuer="은행", started=DAY + timedelta(days=1))
+        for name in ("history", "history_choices"):
+            form = self.client.get(self.url(name), {"period": "all"}).context["form"]
+            groups = dict(form.fields["account"].choices)
+            for group, first in (("현금", "지갑"), ("입출금통장", "주거래 통장")):
+                self.assertEqual([label for _, label in groups[group]], [first, "당일", "예전 (종료)", "이전 (종료)"])
+            self.assertEqual([label for _, label in form.fields["card"].choices],
+                             ["전체 카드", "신용", "당일", "예정", "이전 (종료)"])
+
+    @patch("ledger.views.timezone.localdate", return_value=DAY)
+    def test_history_options_overlap_period_and_keep_selections(self, _today):
+        before, after = DAY - timedelta(days=1), DAY + timedelta(days=1)
+        old = self.book.accounts.create(kind="loan", name="기존 대출", closed=before)
+        new = self.book.accounts.create(kind="bank", name="새 통장", started=after)
+        debit = self.book.cards.create(kind="debit", bank=self.bank, name="이전 체크", issuer="은행", closed=before)
+        credit = self.credit_card("다음 신용", issuer="미래카드", started=after)
+        for name in ("history", "history_choices"):
+            url = self.url(name)
+            for params, expected in [
+                (dict(start=DAY, end=DAY), []),
+                (dict(start=before, end=DAY), [old, debit]),
+                (dict(start=DAY, end=after), [new, credit]),
+                (dict(period="until", end=DAY), [old, debit]),
+                (dict(period="all"), [old, debit, new, credit]),
+            ]:
+                with self.subTest(name=name, params=params):
+                    page = self.client.get(url, params)
+                    for item in (old, new, debit, credit):
+                        self.assertEqual(item.name in page.text, item in expected)
+                    for item in (debit, credit):
+                        self.assertEqual(f'>{item.issuer}</option>' in page.text, item in expected)
+                    self.assertEqual('<optgroup label="대출">' in page.text, old in expected)
+            selected = self.client.get(url, dict(start=DAY, end=DAY, account=old.pk, card=credit.pk, issuer=debit.issuer))
+            self.assertContains(selected, f'<option value="{old.pk}" selected>기존 대출 (종료)</option>')
+            self.assertContains(selected, f'<option value="{credit.pk}" selected>다음 신용</option>')
+            self.assertContains(selected, '<option value="미래카드">미래카드</option>')
+            self.assertContains(selected, '<option value="은행" selected>은행</option>')
+            self.assertNotContains(selected, debit.name)
+            invalid = self.client.get(url, dict(period="all", issuer="미등록 카드사"))
+            self.assertTrue(invalid.context["form"].has_error("issuer"))
+            self.assertNotContains(invalid, '<option value="미등록 카드사"')
+            month = self.client.get(url, {"month": DAY + timedelta(days=31)})
+            self.assertNotContains(month, old.name)
+            self.assertNotContains(month, debit.name)
+            self.assertContains(month, new.name)
+            self.assertContains(month, credit.name)
+
+    def test_history_options_include_only_in_period_postings_from_this_book(self):
+        self.spend()
+        self.card.closed = DAY
+        self.card.save()
+        paid = DAY + timedelta(days=2)
+        services.pay(self.book, self.user, self.card.statements.get().pk, self.bank, 100, paid)
+        self.bank.started = paid + timedelta(days=1)
+        self.bank.save()
+        other = Book.objects.create(name="다른 장부")
+        foreign = other.entries.create(kind="expense", date=paid, author=self.user, editor=self.user)
+        unused = self.book.accounts.create(kind="cash", name="외부 분개", closed=DAY)
+        foreign.lines.create(account=unused, amount=-1)
+        for name in ("history", "history_choices"):
+            url = self.url(name)
+            for day in (paid, paid - timedelta(days=1)):
+                page = self.client.get(url, dict(start=day, end=day, memo="검색 결과 없음", kind="income"))
+                self.assertEqual("주거래 통장" in page.text, day == paid)
+                self.assertEqual(">신용" in page.text, day == paid)
+                self.assertEqual(">신한카드</option>" in page.text, day == paid)
+                self.assertNotContains(page, unused.name)
+
     def test_asset_history_includes_transactions_through_selected_date(self):
         debit = self.book.cards.create(kind="debit", name="체크", bank=self.bank, issuer="신한카드")
         first = self.spend(50, DAY - timedelta(days=400), card=debit)
         for _ in range(40):
             self.spend(card=debit)
         self.spend(25, DAY + timedelta(days=1), card=debit)
-        self.spend(card=self.card)
+        credit = self.spend(card=self.card)
+        self.spend(day=DAY + timedelta(days=1), card=self.card)
         assets = self.client.get(self.url("assets"), {"date": DAY})
         url = self.url("history")
-        for account in (self.bank, self.card.liability):
-            self.assertContains(assets, f'href="{url}?account={account.pk}&amp;period=until&amp;end={DAY}"')
+        self.assertContains(assets, f'href="{url}?account={self.bank.pk}&amp;period=until&amp;end={DAY}"')
+        self.assertContains(assets, f'href="{url}?card={self.card.pk}&amp;period=until&amp;end={DAY}"')
+        card_page = self.client.get(url, dict(card=self.card.pk, period="until", end=DAY))
+        self.assertEqual(list(card_page.context["transactions"]), [credit])
         params = dict(account=self.bank.pk, period="until", end=DAY)
         page = self.client.get(url, params)
         self.assertContains(page, f"{DAY}까지")
@@ -227,6 +337,16 @@ class HistoryTests(LedgerTestCase):
         self.assertEqual(list(self.client.get(url, dict(params, page=2)).context["transactions"]), [first])
         filtered = self.client.get(url, dict(params, memo="점심", maximum=50))
         self.assertEqual(list(filtered.context["transactions"]), [first])
+
+    def test_asset_history_does_not_link_to_a_card_in_another_book(self):
+        other = Book.objects.create(name="다른 장부")
+        self.card.book = other
+        self.card.bank = other.accounts.create(kind="bank", name="다른 통장")
+        self.card.save()
+        assets = self.client.get(self.url("assets"), {"date": DAY})
+        self.assertContains(assets, self.card.liability.name)
+        self.assertNotContains(assets, f'?card={self.card.pk}&amp;')
+        self.assertNotContains(assets, f'?account={self.card.liability_id}&amp;')
 
     def test_until_history_requires_a_valid_end_date(self):
         for params in ({}, {"end": "2026-02-30"}, {"end": "2100-01-01"}):
@@ -406,10 +526,9 @@ class HistoryTests(LedgerTestCase):
         self.assertNotContains(page, self.url("copy", entry.pk))
 
     def test_history_filters_survive_detail_preview_edit_and_cancel(self):
-        entry = self.spend()
-        entry.memo = "점심 & 커피 + 10%"
-        entry.save()
-        filters = dict(period="until", end=DAY, kind="expense", memo=entry.memo, account=self.card.liability_id,
+        entry = services.record(self.book, self.user, "expense", DAY, "점심 & 커피 + 10%", [
+            [(f"a{self.food.pk}", 100)], [(f"a{self.cash.pk}", 40), (f"c{self.card.pk}", 60)]])
+        filters = dict(period="until", end=DAY, kind="expense", memo=entry.memo, account=self.cash.pk,
                        category=self.food.pk, issuer=self.card.issuer, card=self.card.pk, minimum=0, maximum="1,000")
         args = [self.book.pk, entry.pk]
         query = dict(filters, source="history")

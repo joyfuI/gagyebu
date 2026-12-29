@@ -35,7 +35,7 @@ label,.tab-label,[data-side] .bar,.currency span{display:block;font-size:14px;fo
 label:has(:enabled:required)>.field-label::after,
 .tab-label:has(+ .tabs :enabled:required)::after,
 [data-side]:has(select:enabled:required) .bar>span::after{content:"\00a0*" / "";color:var(--red)}
-input:not([type=radio],[type=checkbox],[type=hidden]),select,textarea,.category-select{display:block;width:100%;min-width:0;height:44px;border:1px solid #cbd6e6;border-radius:8px;background:#fff;padding:8px 12px;margin-top:7px;font-size:15px;font-weight:400}
+input:not([type=radio],[type=checkbox],[type=hidden]),select,textarea,.wrapped-select{display:block;width:100%;min-width:0;height:44px;border:1px solid #cbd6e6;border-radius:8px;background:#fff;padding:8px 12px;margin-top:7px;font-size:15px;font-weight:400}
 textarea{height:auto;resize:vertical}
 @supports (field-sizing:content){
   /* border-box이므로 줄 높이에 위아래 패딩 16px과 테두리 2px을 더한다. */
@@ -43,10 +43,10 @@ textarea{height:auto;resize:vertical}
 }
 input[type=checkbox]{width:18px;height:18px;accent-color:var(--blue);vertical-align:middle}
 input:disabled,select:disabled,button:disabled{opacity:.6;cursor:not-allowed}
-input:focus,select:focus,textarea:focus,.category-select:focus-within{outline:2px solid var(--blue);outline-offset:-1px}
-.category-select{position:relative;display:flex;align-items:center;height:auto;min-height:44px;padding-right:28px;line-height:1.4}
-.category-select select{position:absolute;inset:0;height:100%;margin:0;opacity:0}
-.category-select::after{content:"";position:absolute;right:7px;top:50%;width:6px;height:6px;border:solid currentColor;border-width:0 2px 2px 0;transform:translateY(-70%) rotate(45deg);pointer-events:none}
+input:focus,select:focus,textarea:focus,.wrapped-select:focus-within{outline:2px solid var(--blue);outline-offset:-1px}
+.wrapped-select{position:relative;display:flex;align-items:center;height:auto;min-height:44px;padding-right:28px;line-height:1.4}
+.wrapped-select select{position:absolute;inset:0;height:100%;margin:0;opacity:0}
+.wrapped-select::after{content:"";position:absolute;right:7px;top:50%;width:6px;height:6px;border:solid currentColor;border-width:0 2px 2px 0;transform:translateY(-70%) rotate(45deg);pointer-events:none}
 input::placeholder,textarea::placeholder{color:#738199}
 .primary,.outline,.danger,.tag{display:inline-flex;justify-content:center;align-items:center;min-height:42px;padding:8px 20px;border-radius:8px;font-weight:600;font-size:14px;white-space:nowrap}
 .primary{background:var(--blue);color:white;min-width:96px}
@@ -93,7 +93,7 @@ header #books{border:0;margin:0;width:auto;max-width:50%;padding-left:0;font-siz
 .logout{font-size:13px;border-left:1px solid var(--line);padding-left:16px;white-space:nowrap}
 #toggle{display:none}
 #main{width:min(92%,1040px);margin:36px auto 72px}
-.bar,.actions,.inline,.line,.pages,.month,.part,[data-side] .bar{display:flex;gap:14px;align-items:center}
+.bar,.actions,.inline,.line,.pages,.month,[data-side] .bar{display:flex;gap:14px;align-items:center}
 .bar,.line{justify-content:space-between}
 #main>.bar:first-of-type,#main>.bar{margin-bottom:20px}
 .subsection{margin:32px 0 14px}
@@ -122,11 +122,13 @@ label .errorlist,[data-field] .errorlist{margin:6px 0 0}
 .currency span{position:absolute;right:15px;top:11px}
 input[data-won]{text-align:right;font-variant-numeric:tabular-nums}
 .currency #id_amount{padding-right:42px;font-weight:700;font-size:18px}
-.part{gap:8px}
-.part input[data-won]{width:42%;flex-shrink:0}
-.part .remove{font-size:22px;color:var(--soft);margin-top:6px;width:28px}
-[data-side] .plain{font-size:13px}
-[data-side]:not(:has(input:required)) .split-label{display:none}
+[data-side]:has(input:required){display:grid;grid-template-columns:minmax(0,1fr) 42% auto;column-gap:8px;align-items:center}
+[data-side]:has(input:required) :is(.bar,.part,label){display:contents}
+[data-side] .plain{font-size:13px;grid-area:1/3}
+.part label{display:none}
+.part .field-label{grid-area:1/2}
+.part+.part .field-label{display:none}
+.part .remove{font-size:22px;color:var(--soft);margin-top:6px;min-width:28px}
 #entry .actions{margin-top:20px}
 #entry .danger{margin-right:auto}
 #entry .primary{min-width:124px}
@@ -281,7 +283,8 @@ td.record-links{width:1%;white-space:nowrap}
 .filters{padding:20px}
 .filters details .inline{align-items:start}
 .filters details>label{margin-top:12px}
-.filters label:has(.category-select){flex-grow:1.6}
+.filters label:has(#id_category){flex-grow:1.6}
+.filters label:has([name=account]){min-width:min(100%,152px)}
 .history-count{margin-bottom:8px;text-align:right}
 details summary{margin-top:14px;color:var(--soft);font-size:14px}
 details .inline{margin-top:12px}
@@ -432,12 +435,12 @@ tbody .transaction-count,tbody .transaction-count a{font-weight:400}
   .inline{gap:12px}
   .inline label{min-width:min(42%,175px)}
   .filters:has([value=until]:checked) label:has([name=end]){flex-basis:100%}
-  .filters label:has(.category-select){flex-basis:auto}
+  .filters label:has(#id_category){flex-basis:auto}
   .inline input,.inline select{max-width:100%}
   .inline button{min-width:74px}
   .filters .inline button{flex:1}
   .inline input[type=date]{padding:6px}
-  input:not([type=radio],[type=checkbox],[type=hidden]),select,textarea,.category-select{font-size:16px}
+  input:not([type=radio],[type=checkbox],[type=hidden]),select,textarea,.wrapped-select{font-size:16px}
   th,td{padding:12px 8px;font-size:13px}
   .records,.records tbody{display:block}
   .records thead{display:none}
@@ -470,11 +473,14 @@ tbody .transaction-count,tbody .transaction-count a{font-weight:400}
   .order-list .order-list .order-row{padding:3px 0}
 }
 @media(max-width:480px){
-  .part:has(.category-select){flex-wrap:wrap;row-gap:0}
-  .part:has(.category-select)+.part{margin-top:8px}
-  .category-select+input[data-won]{flex-grow:1}
+  [data-side]:has(input:required){grid-template-columns:auto minmax(0,1fr) auto}
+  .part>:first-child{grid-column:1/-1}
+  .part+.part>:first-child{margin-top:15px}
+  .part .field-label{grid-area:auto;margin-top:7px}
+  .part+.part .field-label{display:block}
 }
 @media(max-width:360px){
+  .filters details select{padding-inline:6px}
   .month{gap:4px;font-size:14px}
   [data-month-start]{padding-inline:2px;gap:3px}
   td .tag.status{display:flex;width:fit-content;margin-top:3px}

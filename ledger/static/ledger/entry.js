@@ -76,7 +76,7 @@ if (entry?.elements.kind) {
     document.querySelector("#debit").textContent = debit ? "실제 출금·청구액 " + debit : "";
     const costTerms = [];
     if (hasExtra) {
-      costTerms.push(categoryLabel(extraCategory) + " " + (extra > 0 ? "+" : "") + won(extra));
+      costTerms.push(selectedLabel(extraCategory) + " " + (extra > 0 ? "+" : "") + won(extra));
       if (debit) costTerms.push((right?.credit ? "청구 " : "출금 ") + debit);
     }
     costSummary.textContent = costTerms.join(" · ");
@@ -167,10 +167,15 @@ if (entry?.elements.kind) {
     input.dataset.min = "1";
     input.inputMode = "numeric";
     input.name = select.name + "_amount";
-    input.setAttribute("aria-label", label + " 금액");
+    input.setAttribute("aria-label", label + " 분할 금액");
     input.value = amount;
     formatAmount(input);
     input.placeholder = "금액";
+    const amountLabel = document.createElement("label");
+    const title = document.createElement("span");
+    title.className = "field-label";
+    title.textContent = "분할 금액";
+    amountLabel.append(title, input);
     const remove = document.createElement("button");
     remove.type = "button";
     remove.className = "remove";
@@ -182,8 +187,8 @@ if (entry?.elements.kind) {
       calculate();
       side.querySelector("select").focus();
     });
-    part.append(select, input, remove);
-    if (allowed.includes("expense") || allowed.includes("income")) setupCategorySelect(select);
+    part.append(select, amountLabel, remove);
+    if (allowed.includes("expense") || allowed.includes("income")) setupWrappedSelect(select);
     side.append(part);
     return select;
   }
@@ -196,9 +201,6 @@ if (entry?.elements.kind) {
       box.className = "bar";
       const name = document.createElement("span");
       name.textContent = labels[kind()][index];
-      const amountLabel = document.createElement("span");
-      amountLabel.className = "split-label";
-      amountLabel.textContent = "분할 금액";
       const add = document.createElement("button");
       add.type = "button";
       add.className = "plain";
@@ -210,7 +212,7 @@ if (entry?.elements.kind) {
         calculate();
         select.focus();
       });
-      box.append(name, amountLabel, add);
+      box.append(name, add);
       side.replaceChildren(box);
       const parts = values?.[index];
       for (const [key, amount] of parts?.length ? parts : [["", ""]]) addPart(side, key, amount);
@@ -275,7 +277,7 @@ if (entry?.elements.kind) {
       formatAmount(entry.elements.extra);
       formatAmount(entry.elements.discount);
       draw(rows);
-      updateCategoryPath(extraCategory);
+      updateSelectLabel(extraCategory);
       if (date) refreshDayEntries();
     });
   });
@@ -306,7 +308,7 @@ if (entry?.elements.kind) {
         if (fields[name].hasAttribute("data-won")) formatAmount(fields[name]);
       }
       extraCategory.value = item.extra_category ?? "";
-      updateCategoryPath(extraCategory);
+      updateSelectLabel(extraCategory);
       draw(item.rows);
       cost.open = Boolean(costSummary.textContent);
       purchase.open = Boolean(cardSummary.textContent);

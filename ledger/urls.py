@@ -5,6 +5,7 @@ from . import reports, views
 book_urls = [
     path("", views.write, name="write"),
     path("transactions/", views.history, name="history"),
+    path("transactions/choices/", views.history, {"choices": True}, name="history_choices"),
     path("transactions/day/", views.day_entries, name="day_entries"),
     path("transactions/calendar/", views.entry_calendar, name="entry_calendar"),
     path("transactions/<int:pk>/", views.detail, name="detail"),

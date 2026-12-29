@@ -279,8 +279,7 @@ class AccountsTests(LedgerTestCase):
         self.assertEqual([c["name"] for c in choices if c["group"] == "bank"], banks)
         filters = self.client.get(self.url("history")).context["form"]
         accounts = dict(filters.fields["account"].choices)
-        self.assertEqual(list(accounts), ["", "현금", "입출금통장", "카드"])
-        self.assertEqual(accounts["카드"], [(self.card.liability_id, "신용")])
+        self.assertEqual(list(accounts), ["", "현금", "입출금통장"])
         self.assertEqual([name for _, name in accounts["입출금통장"]], banks)
         group = next(g for g in services.balances(self.book, DAY)["assets"] if g["name"] == "입출금통장")
         self.assertEqual([a.name for a in group["accounts"]], banks)

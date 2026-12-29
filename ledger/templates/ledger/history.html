@@ -6,7 +6,9 @@
   {% else %}{% include "ledger/month.html" %}{% endif %}
 {% endblock %}
 {% block content %}
-<form class="panel filters" action="{% url 'history' book.pk %}" data-today="{{ today|iso_date }}" data-range-end="{{ form.initial.end|iso_date }}">
+{% partialdef choices %}{{ form.account }}{{ form.issuer }}{{ form.card }}{% endpartialdef %}
+<form class="panel filters" action="{% url 'history' book.pk %}" data-choices="{% url 'history_choices' book.pk %}"
+      data-today="{{ today|iso_date }}" data-range-end="{{ form.initial.end|iso_date }}">
   <div class="tab-label" id="period-label">{{ form.period.label }}</div>
   <div class="tabs" role="radiogroup" aria-labelledby="period-label">
     {% for radio in form.period %}<label>{{ radio.tag }}<span>{{ radio.choice_label }}</span></label>{% endfor %}
@@ -22,6 +24,7 @@
   </div>
   <details {% if form.account.value or form.category.value or form.issuer.value or form.card.value or form.minimum.value or form.maximum.value or form.errors %}open{% endif %}>
     <summary>상세 필터</summary>
+    <p role="status" class="alert error" hidden>목록을 갱신하지 못했습니다. 조회를 눌러 다시 불러오세요.</p>
     <div class="inline">
       {% for field in form %}
         {% if field.name != 'period' and field.name != 'start' and field.name != 'end' and field.name != 'kind' and field.name != 'memo' %}

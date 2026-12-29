@@ -26,11 +26,10 @@ from .forms import (
     SettledEntryForm, TemplateForm, expense_groups,
 )
 from .models import (
-    ASSETS, CATEGORIES, DEBTS, ENTRY_KINDS, KINDS, CardStatement, Membership, Posting, TemplateLine,
+    ACCOUNT_KINDS, CATEGORIES, ENTRY_KINDS, KINDS, CardStatement, Membership, Posting, TemplateLine,
     TransactionTemplate, date_limits, month_day,
 )
 
-ACCOUNT_KINDS = {**ASSETS, **DEBTS}
 EXPENSE_LINES = Q(lines__account__kind="expense")
 INCOME_LINES = Q(kind="income", lines__account__kind__in=services.SIDES["income"][0])
 TRANSFER_LINES = Q(lines__amount__gt=0) & (
@@ -433,7 +432,7 @@ def periods(request, limits):
 
 @member_view
 @require_safe
-def history(request):
+def history(request, choices=False):
     params = request.GET.copy()
     today = timezone.localdate()
     results = entries(request.book)
@@ -448,6 +447,22 @@ def history(request):
         params.setdefault("end", (dates["next"] - timedelta(days=1)).isoformat())
     form = FilterForm(request.book, params, limits=limits,
                       initial={"start": today.replace(day=1), "end": month_day(today, 31)})
+    valid = form.is_valid()
+    data = form.cleaned_data
+    start, end = None, until
+    if until:
+        results = results.filter(date__lte=until)
+    elif period == "range" and data.get("start") and data.get("end") and data["start"] <= data["end"]:
+        start, end = data["start"], data["end"]
+        results = results.filter(date__range=(start, end))
+        month = start.replace(day=1)
+        dates = dict(month=month, prev=billing.shift_month(start, -1), next=billing.shift_month(end, 1))
+        if start != month or end != month_day(month, 31):
+            dates.update(range_start=start, range_end=end)
+    form.set_period_choices(results, start, end, today)
+    if choices:
+        return render(request, "ledger/history.html#choices", {"form": form})
+
     results = results.annotate(
         total=Sum("lines__amount", filter=(
             (Q(kind="expense") & EXPENSE_LINES) | INCOME_LINES | TRANSFER_LINES |
@@ -455,17 +470,7 @@ def history(request):
         )),
         cost=Sum("lines__amount", filter=EXPENSE_LINES, default=0),
     )
-    if form.is_valid():
-        data = form.cleaned_data
-        if until:
-            results = results.filter(date__lte=until)
-        elif period == "range":
-            start, end = data["start"], data["end"]
-            results = results.filter(date__range=(start, end))
-            month = start.replace(day=1)
-            dates = dict(month=month, prev=billing.shift_month(start, -1), next=billing.shift_month(end, 1))
-            if start != month or end != month_day(month, 31):
-                dates.update(range_start=start, range_end=end)
+    if valid:
         if data["kind"]:
             results = results.filter(kind=data["kind"])
         if data["memo"]:
@@ -565,6 +570,8 @@ def assets(request):
     limits = month_limits(entries(request.book), "date")
     day = read_day(request.GET.get("date"), timezone.localdate(), limits=limits)
     summary = services.balances(request.book, day, show_hidden=request.GET.get("show_hidden") == "1")
+    liabilities = [a for group in summary["debts"] for a in group["accounts"] if a.kind == "credit"]
+    prefetch_related_objects(liabilities, Prefetch("credit_card", queryset=managed(request.book, "cards"), to_attr="card"))
     return page(request, "assets", "자산 현황", "assets", day=day, limits=limits, **summary)
 
 

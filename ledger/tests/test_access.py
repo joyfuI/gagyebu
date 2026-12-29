@@ -59,7 +59,10 @@ class AccessTests(TestCase):
         member.delete()
         self.assertEqual(self.client.get(path).status_code, 404)
         self.member.delete()
-        self.assertContains(self.client.get("/"), "참여 중인 장부가 없습니다")
+        page = self.client.get("/")
+        self.assertContains(page, "참여 중인 장부가 없습니다")
+        for name in ("admin:index", "admin:ledger_book_add"):
+            self.assertContains(page, f'href="{reverse(name)}" target="_blank" rel="noopener"')
 
     def test_admin_creates_shared_book(self):
         self.client.force_login(self.user)

@@ -709,7 +709,7 @@ def set_opening(account, user, amount, day, card=None):
     ], user)
 
 
-def balances(book, day, *, show_closed=False):
+def balances(book, day, *, show_hidden=False):
     previous = day.replace(day=1)
     accounts = book.accounts.filter(
         Q(started=None) | Q(started__lte=day), kind__in=[*ASSETS, *LIABILITIES]
@@ -718,19 +718,19 @@ def balances(book, day, *, show_closed=False):
         prior=Sum("lines__amount", filter=Q(lines__transaction__book=book, lines__transaction__date__lt=previous), default=0),
     ).order_by("position", "id")
     by_kind = defaultdict(list)
-    closed_count = 0
     hidden = {"assets": 0, "debts": 0}
     for account in accounts:
-        if not account.show_in_assets:
-            hidden["debts" if account.liability else "assets"] += 1
-            continue
         if account.liability:
             account.current *= -1
             account.prior *= -1
         account.change = account.current - account.prior
         account.status = account.status_on(day)
-        account.closed_empty = account.status == "종료" and account.current == 0
-        closed_count += int(account.closed_empty)
+        if account.status == "종료" and account.current == 0 and account.change == 0:
+            continue
+        if not account.show_in_assets:
+            hidden["debts" if account.liability else "assets"] += 1
+            if not show_hidden:
+                continue
         by_kind[account.kind].append(account)
 
     def groups(kinds):
@@ -744,11 +744,5 @@ def balances(book, day, *, show_closed=False):
     total = sum(g["current"] for g in assets)
     debt = sum(g["current"] for g in debts)
     change = sum(g["change"] for g in assets) - sum(g["change"] for g in debts)
-    # 종료 계정의 전월 잔액도 증감에 포함한 뒤 화면에서만 숨긴다.
-    if not show_closed and closed_count:
-        for group in assets + debts:
-            group["accounts"] = [a for a in group["accounts"] if not a.closed_empty]
-        assets = [g for g in assets if g["accounts"]]
-        debts = [g for g in debts if g["accounts"]]
     return dict(assets=assets, debts=debts, total=total, debt=debt, net=total - debt,
-                change=change, hidden=hidden, closed_count=closed_count, show_closed=show_closed)
+                change=change, hidden=hidden, show_hidden=show_hidden)

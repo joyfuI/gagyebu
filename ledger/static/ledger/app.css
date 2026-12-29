@@ -56,7 +56,6 @@ input::placeholder,textarea::placeholder{color:#738199}
 .danger,.expense,.error,.errorlist{color:var(--red)}
 .income{color:var(--green)}
 .tag{color:var(--soft);padding:4px 10px;min-height:28px;background:#edf2fa;font-size:13px}
-.closure-filter{display:flex;flex-wrap:wrap;gap:4px 16px;align-items:center;justify-content:space-between;font-size:14px}
 .plain{color:var(--blue);font-weight:600}
 .hint,.helptext,small{color:var(--soft);font-size:14px;display:block;font-weight:400}
 .helptext{font-size:13px;margin-top:5px}
@@ -476,6 +475,7 @@ tbody .transaction-count,tbody .transaction-count a{font-weight:400}
 @media(max-width:360px){
   .month{gap:4px;font-size:14px}
   [data-month-start]{padding-inline:2px;gap:3px}
+  td .tag.status{display:flex;width:fit-content;margin-top:3px}
 }
 @media(min-width:1121px){
   .management.accounts .numeric{padding-right:32px}

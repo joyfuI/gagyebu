@@ -2,7 +2,7 @@
 {% load dates money %}
 {% block tools %}
 <form class="inline">
-  {% if show_closed %}<input type="hidden" name="show_closed" value="1">{% endif %}
+  {% if show_hidden %}<input type="hidden" name="show_hidden" value="1">{% endif %}
   <label><span class="field-label">기준일</span><input type="date" name="date" value="{{ day|iso_date }}" min="{{ min_date|iso_date }}" max="{{ max_date|iso_date }}" required></label><button class="outline">조회</button>
 </form>
 {% endblock %}
@@ -12,13 +12,15 @@
   <div>총부채<strong>{{ debt|won }}</strong></div>
   <div>순자산<strong>{{ net|won }}</strong><small>전월 말 대비 {% if change > 0 %}+{% endif %}{{ change|won }}</small></div>
 </div>
-{% if hidden.assets or hidden.debts %}
-<small>{% if hidden.assets %}자산 {{ hidden.assets }}개{% endif %}{% if hidden.assets and hidden.debts %} · {% endif %}{% if hidden.debts %}부채 {{ hidden.debts }}개{% endif %}가 목록에서 제외되었습니다.</small>
-{% endif %}
-{% if closed_count or show_closed %}
-<div class="closure-filter">
-  {% if closed_count %}<small>잔액이 0원인 종료 계정 {{ closed_count }}개 · 전월 대비 증감에 포함</small>{% endif %}
-  <a href="?date={{ day|iso_date }}{% if not show_closed %}&amp;show_closed=1{% endif %}">{% if show_closed %}종료 계정 숨기기{% else %}종료 계정 보기{% endif %}</a>
+{% if hidden.assets or hidden.debts or show_hidden %}
+<div class="bar account-tools">
+  {% if show_hidden %}
+    <small>숨긴 계정 포함 · 자산 {{ hidden.assets }}개 · 부채 {{ hidden.debts }}개</small>
+    <a class="list-switch" href="?date={{ day|iso_date }}">숨긴 계정 숨기기</a>
+  {% else %}
+    <small>{% if hidden.assets %}자산 {{ hidden.assets }}개{% endif %}{% if hidden.assets and hidden.debts %} · {% endif %}{% if hidden.debts %}부채 {{ hidden.debts }}개{% endif %}가 목록에서 제외되었습니다.</small>
+    <a class="list-switch" href="?date={{ day|iso_date }}&amp;show_hidden=1">숨긴 계정 보기</a>
+  {% endif %}
 </div>
 {% endif %}
 {% include "ledger/balances.html" with heading="자산" groups=assets %}

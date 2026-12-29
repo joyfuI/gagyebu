@@ -559,7 +559,7 @@ def delete_entry(request, pk, cancel=False):
 def assets(request):
     limits = month_limits(entries(request.book), "date")
     day = read_day(request.GET.get("date"), timezone.localdate(), limits=limits)
-    summary = services.balances(request.book, day, show_closed=request.GET.get("show_closed") == "1")
+    summary = services.balances(request.book, day, show_hidden=request.GET.get("show_hidden") == "1")
     return page(request, "assets", "자산 현황", "assets", day=day, limits=limits, **summary)
 
 

@@ -12,6 +12,7 @@
       </tr>
       {% for a in group.accounts %}
       <tr><td><a href="{% url 'history' book.pk %}?account={{ a.pk }}&amp;period=until&amp;end={{ day|iso_date }}">{{ a.name }}</a>
+        {% if not a.show_in_assets %}<span class="tag status">숨긴 계정</span>{% endif %}
         {% if a.status == '종료' %}<small>종료 {{ a.closed|iso_date }}{% if a.current %} · 잔액 확인{% endif %}</small>
         {% elif a.closed %}<small>종료일 {{ a.closed|iso_date }}</small>{% endif %}
       </td>

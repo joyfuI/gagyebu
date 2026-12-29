@@ -38,8 +38,8 @@ class AccountsTests(LedgerTestCase):
             page = self.client.get(self.url(section), {"archived": 1})
             self.assertContains(page, "2026-01-02")
             self.assertContains(page, "2026-03-05")
-        assets = self.client.get(self.url("assets"), {"date": "2026-03-09", "show_closed": "1"})
-        self.assertContains(assets, "종료 2026-03-05")
+        assets = self.client.get(self.url("assets"), {"date": "2026-03-05"})
+        self.assertContains(assets, "종료일 2026-03-05")
 
     def test_signed_opening_amounts(self):
         for kind in ("bank", "loan"):
@@ -423,14 +423,27 @@ class AccountsTests(LedgerTestCase):
         group = next(g for g in page.context["assets"] if g["name"] == "입출금통장")
         self.assertEqual((group["current"], group["change"]), (300, 100))
         self.assertEqual((page.context["net"], page.context["change"]), (300, 100))
+        self.assertContains(page, f'href="?date={DAY}&amp;show_hidden=1">숨긴 계정 보기</a>')
+        shown = self.client.get(self.url("assets"), {"date": DAY, "show_hidden": 1})
+        self.assertContains(shown, self.bank.name)
+        self.assertContains(shown, f'href="?date={DAY}">숨긴 계정 숨기기</a>')
+        self.assertNotContains(shown, "목록에서 제외되었습니다")
+        group = next(g for g in shown.context["assets"] if g["name"] == "입출금통장")
+        self.assertEqual((group["current"], group["change"]), (1000, 0))
+        self.assertEqual((shown.context["total"], shown.context["net"], shown.context["change"]), (1000, 1000, 0))
+        self.assertEqual(services.balances(self.book, DAY)["total"], 300)
         self.assertEqual(self.client.post(url, dict(data, show_in_assets="on")).status_code, 302)
         summary = services.balances(self.book, DAY)
         self.assertEqual((summary["total"], summary["change"]), (1000, 0))
+        self.assertNotContains(self.client.get(self.url("assets"), {"date": DAY}), "숨긴 계정 보기")
         self.assertEqual(self.bank.lines.count(), 2)
 
     @patch("ledger.views.timezone.localdate", return_value=DAY + timedelta(days=1))
-    def test_hidden_accounts_stay_excluded_when_showing_closed_accounts(self, _today):
+    def test_viewer_can_include_hidden_accounts_except_inactive_closed_accounts(self, _today):
         self.book.accounts.filter(pk=self.cash.pk).update(closed=DAY)
+        self.card.liability.closed = self.card.closed = DAY
+        self.card.liability.save()
+        self.card.save()
         self.book.accounts.filter(kind__in=["bank", "cash", "credit"]).update(show_in_assets=False)
         loan = self.book.accounts.create(kind="loan", name="대출", show_in_assets=False)
         services.set_opening(loan, self.user, -500, DAY)
@@ -438,12 +451,20 @@ class AccountsTests(LedgerTestCase):
         Book.objects.create(name="다른 장부").accounts.create(kind="bank", name="통장", show_in_assets=False)
         self.spend(150)
         self.book.members.update(role="viewer")
-        page = self.client.get(self.url("assets"), {"date": DAY + timedelta(days=1), "show_closed": 1})
-        self.assertContains(page, "자산 2개 · 부채 2개가 목록에서 제외되었습니다.")
+        day = DAY + timedelta(days=1)
+        page = self.client.get(self.url("assets"), {"date": day})
+        self.assertContains(page, "자산 1개 · 부채 2개가 목록에서 제외되었습니다.")
         self.assertContains(page, "표시할 자산 계정이 없습니다.")
         self.assertContains(page, "표시할 부채 계정이 없습니다.")
-        self.assertEqual(page.context["closed_count"], 0)
         self.assertEqual((page.context["debt"], page.context["net"], page.context["change"]), (0, 0, 0))
+        shown = self.client.get(self.url("assets"), {"date": day, "show_hidden": 1})
+        self.assertNotContains(shown, self.cash.name)
+        self.assertContains(shown, self.bank.name)
+        self.assertContains(shown, self.card.name)
+        self.assertContains(shown, f"종료 {DAY} · 잔액 확인")
+        self.assertContains(shown, 'name="show_hidden" value="1"')
+        self.assertEqual(shown.context["hidden"], {"assets": 1, "debts": 2})
+        self.assertEqual((shown.context["debt"], shown.context["net"], shown.context["change"]), (650, -650, -650))
         self.assertContains(self.client.get(self.url("accounts"), {"archived": 1}), "현황 숨김")
         for section, item in (("accounts", self.cash), ("cards", self.card)):
             url = self.url(section + "_edit", item.pk)
@@ -530,13 +551,26 @@ class AccountsTests(LedgerTestCase):
         for day in (started, DAY):
             self.assertContains(self.client.get(page, {"date": day}), data["name"])
         after = DAY + timedelta(days=1)
-        hidden = self.client.get(page, {"date": after})
-        self.assertNotContains(hidden, data["name"])
-        self.assertContains(hidden, "종료 계정 보기")
-        visible = self.client.get(page, {"date": after, "show_closed": "1"})
+        visible = self.client.get(page, {"date": after})
         self.assertContains(visible, data["name"])
-        for response in (hidden, visible):
-            self.assertEqual((response.context["net"], response.context["change"]), (500, 0))
+        self.assertContains(visible, f"종료 {DAY}")
+        self.assertNotContains(visible, "잔액 확인")
+        self.assertNotContains(visible, "종료 계정 보기")
+        saving = next(g for g in visible.context["assets"] if g["name"] == "저축")
+        self.assertEqual((saving["current"], saving["change"]), (0, -500))
+        self.assertEqual((visible.context["net"], visible.context["change"]), (500, 0))
+        next_month = self.client.get(page, {"date": "2027-01-01"})
+        self.assertNotContains(next_month, data["name"])
+        self.assertNotContains(next_month, "저축 소계")
+        self.assertEqual((next_month.context["net"], next_month.context["change"]), (500, 0))
+
+        account.show_in_assets = False
+        account.save(update_fields=["show_in_assets"])
+        self.assertEqual(services.balances(self.book, after)["change"], 500)
+        shown = self.client.get(page, {"date": after, "show_hidden": 1})
+        self.assertContains(shown, data["name"])
+        self.assertEqual(shown.context["change"], 0)
+        self.assertNotContains(self.client.get(page, {"date": "2027-01-01"}), "숨긴 계정 보기")
 
     def test_backdated_entries_and_nonzero_closed_balance(self):
         self.cash.started = DAY - timedelta(days=1)
@@ -558,6 +592,9 @@ class AccountsTests(LedgerTestCase):
         page = self.client.get(self.url("assets"), {"date": DAY + timedelta(days=1)})
         self.assertContains(page, "잔액 확인")
         self.assertEqual(page.context["total"], -10)
+        later = self.client.get(self.url("assets"), {"date": "2027-01-01"})
+        self.assertContains(later, "잔액 확인")
+        self.assertEqual((later.context["total"], later.context["change"]), (-10, 0))
 
     def test_closing_loan_and_linked_bank(self):
         loan = self.book.accounts.create(kind="loan", name="대출", started=DAY)

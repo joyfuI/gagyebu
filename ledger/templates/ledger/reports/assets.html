@@ -1,0 +1,43 @@
+{% extends "ledger/reports/base.html" %}
+{% load dates money %}
+{% block report %}
+<div class="bar">
+  <small>{{ months.0.day|iso_date }} ~ {{ end|iso_date }} · 12개월</small>
+  {% if show_hidden %}<a href="?month={{ month|iso_date }}">숨긴 계정 숨기기</a>
+  {% else %}<a href="?month={{ month|iso_date }}&amp;show_hidden=1">숨긴 계정 보기</a>{% endif %}
+</div>
+{% with last=months|last %}
+<div class="summary">
+  <div>총자산<strong>{{ last.total|won }}</strong></div>
+  <div>총부채<strong>{{ last.debt|won }}</strong></div>
+  <div>순자산<strong>{{ last.net|won }}</strong><small>전월 말 대비 {{ last.change|signed_won }}</small></div>
+</div>
+{% endwith %}
+<h2 class="subsection">자산과 부채 추이</h2>
+{% include "ledger/reports/trend.html" with label="자산과 부채 추이" %}
+<div class="bar subsection"><h2>월별 잔액</h2><small>기준일을 선택하면 자산 현황이 열립니다.</small></div>
+<div class="table-wrap">
+  <table aria-label="월별 잔액">
+    <thead><tr><th scope="col">기준일</th><th scope="col">총자산</th><th scope="col">총부채</th><th scope="col">순자산</th><th scope="col">순자산 전월 대비</th></tr></thead>
+    <tbody>{% for row in months %}
+      <tr><th scope="row">{% if row.day >= min_date %}<a href="{% url 'assets' book.pk %}?date={{ row.day|iso_date }}{% if show_hidden %}&amp;show_hidden=1{% endif %}">{{ row.day|iso_date }}</a>{% else %}{{ row.day|iso_date }}{% endif %}</th>
+        <td data-label="총자산">{{ row.total|won }}</td><td data-label="총부채">{{ row.debt|won }}</td>
+        <td data-label="순자산">{{ row.net|won }}</td><td data-label="순자산 전월 대비">{{ row.change|signed_won }}</td>
+      </tr>
+    {% endfor %}</tbody>
+  </table>
+</div>
+<h2 class="subsection">종류별 증감</h2>
+{% if changes %}
+<div class="table-wrap">
+  <table aria-label="자산과 부채 종류별 증감">
+    <thead><tr><th scope="col">종류</th><th scope="col">{{ baseline|iso_date }}</th><th scope="col">{{ end|iso_date }}</th><th scope="col">증감</th></tr></thead>
+    <tbody>{% for name, before, after, change in changes %}
+      <tr><th scope="row">{{ name }}</th>
+        <td data-label="{{ baseline|iso_date }}">{{ before|won }}</td><td data-label="{{ end|iso_date }}">{{ after|won }}</td>
+        <td data-label="증감">{{ change|signed_won }}</td></tr>
+    {% endfor %}</tbody>
+  </table>
+</div>
+{% else %}<p class="empty panel">표시할 계정이 없습니다.</p>{% endif %}
+{% endblock %}

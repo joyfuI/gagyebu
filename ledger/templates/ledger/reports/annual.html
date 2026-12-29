@@ -1,0 +1,48 @@
+{% extends "ledger/reports/base.html" %}
+{% load dates money %}
+{% block tools %}
+<form class="inline report-year">
+  <select name="year" aria-label="조회 연도">{% for y in years %}<option value="{{ y }}" {% if y == year %}selected{% endif %}>{{ y }}년</option>{% endfor %}</select>
+  <button class="outline">조회</button>
+</form>
+{% endblock %}
+{% block report %}
+<p class="hint">{{ start|iso_date }} ~ {{ end|iso_date }}</p>
+<div class="summary">
+  <div>수입<strong class="income">{{ totals.income|won }}</strong></div>
+  <div>지출<strong class="expense">{{ totals.expense|won }}</strong></div>
+  <div>순수입<strong>{{ totals.net|won }}</strong></div>
+  <div>저축률<strong>{{ totals.rate|default:"—" }}</strong></div>
+</div>
+<h2 class="subsection">월별 수입·지출 추이</h2>
+{% include "ledger/reports/trend.html" with label="월별 수입·지출과 순수입" %}
+<div class="bar subsection"><h2>월별 내역</h2><small>연월을 선택하면 월간 소비 리포트가 열립니다.</small></div>
+<div class="table-wrap">
+  <table aria-label="월별 수입·지출과 저축률">
+    <thead><tr><th scope="col">연월</th><th scope="col">수입</th><th scope="col">지출</th><th scope="col">순수입</th><th scope="col">저축률</th></tr></thead>
+    <tbody>
+      {% for row in months %}
+      <tr>
+        <th scope="row">
+          {% if row.month <= end and row.month >= min_date %}<a href="{% url 'spending_report' book.pk %}?month={{ row.month|iso_date }}">{{ row.month|iso_month }}</a>
+          {% else %}{{ row.month|iso_month }}{% endif %}
+          {% if row.month == current %}<span class="tag">진행 중</span>{% elif row.month <= end and not row.recorded %}<small>기록 없음</small>{% endif %}
+        </th>
+        {% if row.month <= end %}
+          <td data-label="수입">{{ row.income|won }}</td><td data-label="지출">{{ row.expense|won }}</td>
+          <td data-label="순수입">{{ row.net|won }}</td><td data-label="저축률">{{ row.rate|default:"—" }}</td>
+        {% else %}<td colspan="4">—</td>{% endif %}
+      </tr>
+      {% endfor %}
+      <tr class="subtotal">
+        <th scope="row">월평균 · {{ count }}개월</th>
+        {% if count %}<td data-label="수입">{{ averages.income|won }}</td><td data-label="지출">{{ averages.expense|won }}</td>
+          <td data-label="순수입">{{ averages.net|won }}</td><td>—</td>
+        {% else %}<td colspan="4">—</td>{% endif %}
+      </tr>
+    </tbody>
+  </table>
+</div>
+<small>월평균은 수입·지출 기록이 시작된 달부터 완료된 달까지 계산하며, 중간에 기록이 없는 달도 포함합니다.</small>
+<small>저축률은 순수입 ÷ 수입 × 100입니다. 수입이 0원 이하이면 계산하지 않습니다.</small>
+{% endblock %}

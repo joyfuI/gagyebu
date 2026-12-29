@@ -1,0 +1,69 @@
+{% extends "ledger/reports/base.html" %}
+{% load dates money %}
+{% block report %}
+<p class="hint comparison"><span>{{ month|iso_date }} ~ {{ end|iso_date }}</span> <span>전월 비교 {{ prev|iso_date }} ~ {{ prev_end|iso_date }}</span></p>
+<div class="summary">
+  {% for type, label, amount, change in totals %}
+    <div>{{ label }}<strong class="{{ type }}">{{ amount|won }}</strong><small>전월 대비 {{ change|signed_won }}</small></div>
+  {% endfor %}
+</div>
+<h2 class="subsection" id="composition" tabindex="-1">분류별 지출 · {{ groups.total|won }}</h2>
+{% include "ledger/reports/groups.html" with spending=True label="분류별 지출" %}
+
+<h2 class="subsection">결제수단별 지출</h2>
+{% if payments.rows %}
+<p class="hint">양수인 종류의 합계 {{ payments.base|won }} 기준입니다. 펼치면 해당 종류의 카드와 계정별 금액을 볼 수 있습니다.</p>
+<div class="table-wrap methods">
+  <div class="method"><span>결제수단</span><span>금액</span><span>비율</span><span>전월 대비</span></div>
+  {% for row in payments.rows %}
+  <details>
+    <summary>
+      <span class="method">
+        <strong>{{ row.name }}{% if row.amount > 0 %}{% include "ledger/reports/meter.html" with groups=payments %}{% endif %}</strong>
+        <strong>{{ row.amount|won }}</strong><span>{{ row.share|default:"—" }}</span>
+        <span data-label="전월 대비">{{ row.change|signed_won }}</span>
+      </span>
+    </summary>
+    {% for detail in row.details %}
+      <div class="method"><span>{{ detail.name }}</span><span>{{ detail.amount|won }}</span>
+        <span>{{ detail.share|default:"—" }}</span><span data-label="전월 대비">{{ detail.change|signed_won }}</span></div>
+    {% endfor %}
+  </details>
+  {% endfor %}
+</div>
+<small>개별 비율은 같은 종류에서 양수인 수단끼리 비교합니다. 카드 결제는 구매일에, 이체 추가 금액은 출금 수단에 반영합니다.</small>
+{% else %}<p class="empty panel">해당 기간에 지출이 없습니다.</p>{% endif %}
+
+<h2 class="subsection">일별 누적 지출</h2>
+{% include "ledger/reports/trend.html" with label="일별 누적 지출" %}
+<div class="table-wrap daily-data">
+  <table aria-label="일별 누적 지출">
+    <thead><tr><th scope="col">일자</th><th scope="col">{{ month|iso_month }}</th><th scope="col">{{ prev|iso_month }}</th></tr></thead>
+    <tbody>
+      {% for day, amount, prior in cumulative %}
+      <tr><th scope="row">{{ day }}일</th>
+        <td data-label="{{ month|iso_month }}">{% if amount == None %}—{% else %}{{ amount|won }}{% endif %}</td>
+        <td data-label="{{ prev|iso_month }}">{% if prior == None %}—{% else %}{{ prior|won }}{% endif %}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+<div class="bar subsection"><h2>소비 패턴</h2><small>{{ month|iso_date }} ~ {{ end|iso_date }}</small></div>
+<div class="summary">
+  <div>일평균 지출<strong>{{ daily_average|won }}</strong><small>순지출 ÷ {{ end.day }}일</small></div>
+  <div>무지출 일수<strong>{{ free_days }}일</strong><small>구매가 없었던 날 · 환불과 수수료 제외</small></div>
+</div>
+<div class="bar subsection"><h2>고액 지출 상위 10건</h2><small>{{ month|iso_date }} ~ {{ end|iso_date }}</small></div>
+{% if top %}
+<div class="table-wrap">
+  <table aria-label="고액 지출 상위 10건">
+    <thead><tr><th scope="col">구매일</th><th scope="col">메모</th><th scope="col">할인 후 금액</th></tr></thead>
+    <tbody>{% for entry, amount in top %}
+      <tr><th scope="row"><a href="{% url 'detail' book.pk entry.pk %}">{{ entry.date|iso_date }}</a></th>
+        <td class="memo" data-label="메모">{{ entry.memo }}</td><td data-label="할인 후 금액">{{ amount|won }}</td></tr>
+    {% endfor %}</tbody>
+  </table>
+</div>
+<small>할부는 구매일에 전액 반영합니다. 별도 환불과 할부 수수료는 구매액에서 제외합니다.</small>
+{% else %}<p class="empty panel">해당 기간에 구매가 없습니다.</p>{% endif %}
+{% endblock %}

@@ -273,16 +273,18 @@ def adjustments(entry):
     return entry.adjustments.filter(book_id=entry.book_id).prefetch_related(Prefetch("lines", queryset=lines))
 
 
-def charge_rows(entry, card_id):
+def charge_rows(entry, card_id, *, children=None):
     charges = sorted((p for p in entry.lines.all() if p.card_id == card_id and p.statement_id),
                      key=lambda p: p.installment)
     discounts, fees = {}, {}
     if charges and charges[0].installment:
-        for child in adjustments(entry):
+        if children is None:
+            children = adjustments(entry)
+        for child in children:
             if child.component:
                 fees[child.component] = child.amount
             else:
-                discounts = {p.installment: p.amount for p in child.lines.all() if p.card_id}
+                discounts = {p.installment: p.amount for p in child.lines.all() if p.card_id == card_id}
     return [(p, -p.amount, discounts.get(p.installment, 0), fees.get(p.installment, 0)) for p in charges]
 
 

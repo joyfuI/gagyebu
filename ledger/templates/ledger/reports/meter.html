@@ -1,0 +1,5 @@
+{% load money %}
+<span class="meter" aria-hidden="true">
+  <canvas data-max="{{ groups.base }}" data-value="{{ row.amount }}" data-name="{% if root %}{{ root.name }} › {% endif %}{{ row.name }}"
+          data-share="{{ row.share }}" data-change="{{ row.change|signed_won }}"></canvas>
+</span>

@@ -7,6 +7,7 @@
   <title>{{ title|default:"로그인" }} · 가계부</title>
   <link rel="icon" href="{% static 'ledger/book.svg' %}">
   <link rel="stylesheet" href="{% static 'ledger/app.css' %}">
+  {% block styles %}{% endblock %}
   <script defer src="{% static 'ledger/app.js' %}"></script>
 </head>
 <body>

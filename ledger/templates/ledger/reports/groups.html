@@ -1,0 +1,62 @@
+{% load dates money %}
+{% if groups.rows %}
+<p class="hint">
+  {% if spending %}대분류를 펼치면 그 안에서 소분류별 비율을 보여줍니다.{% endif %}
+  {% if groups.base %}{% if spending %}대분류 {% endif %}비율 기준 {{ groups.base|won }} · 양수인 항목끼리 비교합니다.{% else %}양수인 항목이 없어 비율을 표시하지 않습니다.{% endif %}
+  {% if groups.base != groups.total %}음수는 합계에 반영합니다.{% endif %}
+</p>
+<div class="table-wrap">
+  <table aria-label="{{ label }} 상세"{% if spending %} class="spending-groups"{% endif %}>
+    <thead><tr>
+      <th scope="col">{% if kind == 'transfer' %}계정 종류{% else %}분류{% endif %}</th>
+      <th scope="col">금액</th><th scope="col">비율</th>
+      <th scope="col">{% if spending %}전월 대비{% else %}거래 건수{% endif %}</th>
+      {% if kind != 'transfer' %}<th scope="col">거래 내역</th>{% endif %}
+    </tr></thead>
+    {% partialdef group_row %}
+      <tr>
+        <th scope="row">
+          {% if row.color %}<span class="dot" style="background:{{ row.color }}"></span>{% endif %}
+          {% if row.children %}
+            <button type="button" class="category-toggle" id="group-{{ row.pk }}"
+                    aria-expanded="{% if expanded.pk == row.pk %}true{% else %}false{% endif %}"
+                    aria-controls="children-{{ row.pk }}">{{ row.name }}</button>
+          {% elif row.drill %}
+            <a id="group-{{ row.pk }}" href="{% querystring category=row.pk %}#composition" aria-label="{{ row.name }} 소분류 보기">{{ row.name }} ›</a>
+          {% else %}{{ row.name }}{% endif %}
+          {% if spending and row.amount > 0 %}{% include "ledger/reports/meter.html" %}{% endif %}
+        </th>
+        <td data-label="금액"><strong>{{ row.amount|won }}</strong></td>
+        <td data-label="{% if root %}분류 내 비율{% else %}비율{% endif %}">{{ row.share|default:"—" }}</td>
+        {% if spending %}<td data-label="전월 대비">{{ row.change|signed_won }}</td>
+        {% else %}<td data-label="거래 건수">{{ row.count }}건</td>{% endif %}
+        {% if kind != 'transfer' %}
+        <td>
+          {% if row.count %}
+          <a href="{% url 'history' book.pk %}?start={{ month|iso_date }}&amp;end={{ end|iso_date }}&amp;category={{ row.pk }}{% if row.direct %}&amp;direct={{ row.pk }}{% endif %}" aria-label="{% if root %}{{ root.name }} › {% endif %}{{ row.name }} 관련 거래 보기">관련 거래 보기</a>
+          {% else %}—{% endif %}
+        </td>
+        {% endif %}
+      </tr>
+    {% endpartialdef %}
+    {% if spending %}
+      {% for row in groups.rows %}
+        <tbody>{% partial group_row %}</tbody>
+        {% if row.children %}
+          <tbody class="subcategories" id="children-{{ row.pk }}" aria-labelledby="group-{{ row.pk }}"{% if expanded.pk != row.pk %} hidden{% endif %}>
+            <tr class="share-basis"><th colspan="5" scope="rowgroup">
+              {{ row.name }} 내 비율 · {% if row.children.base %}{{ row.children.base|won }} 기준{% else %}양수인 항목 없음{% endif %}
+            </th></tr>
+            {% with root=row groups=row.children %}
+              {% for row in groups.rows %}{% partial group_row %}{% endfor %}
+            {% endwith %}
+          </tbody>
+        {% endif %}
+      {% endfor %}
+    {% else %}
+      <tbody>{% for row in groups.rows %}{% partial group_row %}{% endfor %}</tbody>
+    {% endif %}
+  </table>
+</div>
+{% if kind != 'transfer' %}<small>분할 거래는 이 표에 해당 분류 금액만, 거래 내역에 거래 전체 금액이 표시됩니다.</small>{% endif %}
+{% else %}<p class="empty panel">해당 기간에 거래가 없습니다.</p>{% endif %}

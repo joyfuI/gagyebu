@@ -1,0 +1,9 @@
+{{ graph|json_script:"trend-data" }}
+<div class="panel trend" hidden>
+  <div class="legend" aria-hidden="true">
+    {% for plot in graph.plots %}<span class="series-{{ plot.style }}">{{ plot.label }}</span>{% endfor %}
+  </div>
+  <div class="plot">
+    <canvas tabindex="0" role="img" aria-label="{{ label }}"></canvas>
+  </div>
+</div>

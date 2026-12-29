@@ -1,0 +1,56 @@
+{% extends "ledger/reports/base.html" %}
+{% load dates money %}
+{% block tools %}<span class="hint">{{ today|iso_date }} ~ {{ end|iso_date }}</span>{% endblock %}
+{% block report %}
+<div class="summary">
+  <div>3개월 결제 예정액<strong>{{ amount|won }}</strong><small>납부액과 이월 환불을 차감한 금액</small></div>
+  <div>기한이 지난 미납액<strong class="expense">{{ late|won }}</strong><small>결제 예정액에서 제외</small></div>
+</div>
+{% partialdef schedule %}
+<div class="table-wrap">
+  <table aria-label="{{ label }}">
+    <thead><tr><th scope="col">결제 예정일 · 출금 통장</th><th scope="col">카드 · 청구월</th><th scope="col">미납액</th></tr></thead>
+    {% for due, bank, bills, total in batches %}
+    <tbody>
+      <tr class="subtotal"><th scope="row" colspan="2">{{ due|date_with_weekday }} · {{ bank.name }}</th><td data-label="필요액">{{ total|won }}</td></tr>
+      {% for bill in bills %}
+      <tr><td></td><th scope="row"><a href="{% url 'bill' book.pk bill.pk %}">{{ bill.card.name }} · {{ bill.month|iso_month }}</a>
+        {% if bill.paid %}<span class="tag">일부 납부</span>{% endif %}</th>
+        <td data-label="미납액">{{ bill.outstanding|won }}</td></tr>
+      {% endfor %}
+    </tbody>
+    {% endfor %}
+  </table>
+</div>
+{% endpartialdef %}
+<h2 class="subsection">통장별 결제 일정</h2>
+{% if upcoming %}
+  {% with batches=upcoming label="통장별 결제 일정" %}{% partial schedule %}{% endwith %}
+{% else %}<p class="empty panel">3개월 안에 결제할 금액이 없습니다.</p>{% endif %}
+{% if overdue %}
+  <h2 class="subsection">기한이 지난 청구서</h2>
+  {% with batches=overdue label="기한이 지난 청구서" %}{% partial schedule %}{% endwith %}
+{% endif %}
+<h2 class="subsection">남은 할부 내역</h2>
+{% if installments %}
+<p class="hint">3개월 이후를 포함해 미납 청구서에 있는 회차를 모두 표시합니다. 일부 납부한 금액은 회차별로 나누지 않습니다. 아래 금액은 납부 전 기준이므로 실제 미납액은 청구서에서 확인하세요.</p>
+<div class="table-wrap rounds">
+  {% for entry, card, rows, last_due in installments %}
+  <details>
+    <summary>{{ entry.date|iso_date }} · {{ card.name }} · {{ entry.memo|default:"메모 없음" }}
+      <small>남은 {{ rows|length }}회 · 마지막 결제 예정일 {{ last_due|date_with_weekday }}</small>
+    </summary>
+    <table aria-label="{{ entry.date|iso_date }} 구매 할부 내역">
+      <thead><tr><th scope="col">회차 · 결제 예정일</th><th scope="col">원금</th><th scope="col">할인</th><th scope="col">수수료</th><th scope="col">회차 청구액</th></tr></thead>
+      <tbody>{% for row in rows %}
+        <tr><th scope="row"><a href="{% url 'bill' book.pk row.bill.pk %}">{{ row.number }}회차 · {{ row.bill.due|date_with_weekday }}</a>
+          {% if row.bill.paid %}<span class="tag">일부 납부</span>{% endif %}</th>
+          <td data-label="원금">{{ row.principal|won }}</td><td data-label="할인">{{ row.discount|won }}</td><td data-label="수수료">{{ row.fee|won }}</td>
+          <td data-label="회차 청구액">{{ row.charge|won }}</td></tr>
+      {% endfor %}</tbody>
+    </table>
+  </details>
+  {% endfor %}
+</div>
+{% else %}<p class="empty panel">남은 할부 내역이 없습니다.</p>{% endif %}
+{% endblock %}

@@ -78,10 +78,11 @@ input::placeholder,textarea::placeholder{color:#738199}
 .skip{position:fixed;left:0;top:-100px;z-index:10;background:white;padding:12px}
 .skip:focus{top:0}
 aside{background:var(--navy);position:fixed;inset:0 auto 0 0;width:218px;padding:0 16px 28px;display:flex;flex-direction:column;overflow:auto;z-index:5}
-aside .brand{padding:24px 12px 36px}
-aside nav{display:grid;gap:4px;margin-bottom:36px}
-aside nav p{margin:24px 12px 6px;color:#aabbd4;font-size:13px}
-aside nav a{color:#dce6f8;padding:13px 14px;border-radius:9px;display:flex;align-items:center;gap:14px;font-weight:500}
+aside .brand{padding:22px 10px 24px}
+aside nav{display:grid;gap:2px;margin:0 -6px 20px}
+aside nav p{margin:16px 10px 4px;color:#aabbd4;font-size:13px}
+aside nav a{color:#dce6f8;padding:11px 10px;border-radius:9px;display:flex;align-items:center;gap:8px;font-size:14px;font-weight:500}
+aside nav svg{flex:none}
 aside nav a:hover{background:#263958}
 aside nav a[aria-current]{background:#315fc8;color:white;font-weight:700}
 .admin{margin-top:auto;padding:10px;color:#bbcbe5;font-size:13px}
@@ -279,6 +280,7 @@ td.record-links{width:1%;white-space:nowrap}
 .inline .errorlist{width:100%}
 .filters{padding:20px}
 .filters details .inline{align-items:start}
+.filters details>label{margin-top:12px}
 .filters label:has(.category-select){flex-grow:1.6}
 .history-count{margin-bottom:8px;text-align:right}
 details summary{margin-top:14px;color:var(--soft);font-size:14px}

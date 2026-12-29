@@ -1,0 +1,15 @@
+{% extends "ledger/base.html" %}
+{% load static %}
+{% block styles %}<link rel="stylesheet" href="{% static 'ledger/reports.css' %}">{% endblock %}
+{% block tools %}{% if month %}{% include "ledger/month.html" %}{% endif %}{% endblock %}
+{% block content %}
+<div class="report">
+  {% block report %}{% endblock %}
+  {% if graph or has_slices %}
+    <span class="report-sr" id="chart-keys">좌우 방향키로 금액을 확인하고 Esc로 툴팁을 닫습니다.</span>
+    <span class="report-sr" role="status" id="chart-status"></span>
+    <script defer src="{% static 'ledger/vendor/chart.umd.min.js' %}"></script>
+    <script defer src="{% static 'ledger/reports.js' %}"></script>
+  {% endif %}
+</div>
+{% endblock %}

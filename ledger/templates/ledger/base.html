@@ -10,6 +10,12 @@
     <a href="{% url 'history' book.pk %}" {% if section == 'history' %}aria-current="page"{% endif %}><svg><path d="M5 3h14v18l-3-2-4 2-4-2-3 2zM9 8h6m-6 5h6"/></svg>거래 내역</a>
     <a href="{% url 'statements' book.pk %}" {% if section == 'statements' %}aria-current="page"{% endif %}><svg><rect x="2" y="5" width="20" height="14" rx="3"/><path d="M2 10h20M6 15h3"/></svg>카드 대금</a>
     <a href="{% url 'assets' book.pk %}" {% if section == 'assets' %}aria-current="page"{% endif %}><svg><path d="M3 21h18M5 17v-5h3v5m3 0V3h3v14m3 0V8h3v9"/></svg>자산 현황</a>
+    <p>보고서</p>
+    <a href="{% url 'spending_report' book.pk %}" {% if section == 'spending_report' %}aria-current="page"{% endif %}><svg><path d="M4 5h16M4 12h12M4 19h7" stroke-width="4"/></svg>월간 소비 리포트</a>
+    <a href="{% url 'transaction_report' book.pk %}" {% if section == 'transaction_report' %}aria-current="page"{% endif %}><svg><path d="M10 3a9 9 0 1 0 11 11H10zM14 3v7h7a9 9 0 0 0-7-7z"/></svg>월간 거래 리포트</a>
+    <a href="{% url 'annual_report' book.pk %}" {% if section == 'annual_report' %}aria-current="page"{% endif %}><svg><path d="M3 21h18M5 17V9m5 8V4m5 13v-6m5 6V7"/></svg>연간 수입·지출 리포트</a>
+    <a href="{% url 'asset_report' book.pk %}" {% if section == 'asset_report' %}aria-current="page"{% endif %}><svg><path d="M3 4v16h18M6 14l5-6 4 4 6-8"/></svg>자산 변동 리포트</a>
+    <a href="{% url 'card_report' book.pk %}" {% if section == 'card_report' %}aria-current="page"{% endif %}><svg><path d="M9 18H3V5h18v5M3 9h18m-4 5v3l2 1"/><circle cx="17" cy="17" r="5"/></svg>카드 결제 예정 리포트</a>
     <p>관리</p>
     <a href="{% url 'accounts' book.pk %}" {% if section == 'accounts' %}aria-current="page"{% endif %}><svg><path d="M3 7l9-5 9 5v1H3zM6 11v7m6-7v7m6-7v7M3 21h18"/></svg>자산 계정</a>
     <a href="{% url 'cards' book.pk %}" {% if section == 'cards' %}aria-current="page"{% endif %}><svg><rect x="2" y="8" width="17" height="13" rx="2"/><path d="M6 5V3h15a1 1 0 0 1 1 1v11M6 16h3"/></svg>카드 계정</a>

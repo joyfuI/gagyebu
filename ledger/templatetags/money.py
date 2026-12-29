@@ -11,6 +11,11 @@ def won(value):
 
 
 @register.filter
+def signed_won(value):
+    return ("+" if value > 0 else "") + won(value)
+
+
+@register.filter
 def won_groups(value):
     return won(value).split(",")
 

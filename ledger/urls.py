@@ -1,6 +1,6 @@
 from django.urls import include, path
 
-from . import views
+from . import reports, views
 
 book_urls = [
     path("", views.write, name="write"),
@@ -16,6 +16,11 @@ book_urls = [
     path("bills/<int:pk>/", views.bill, name="bill"),
     path("bills/<int:card_id>/schedule/<int:pk>/", views.edit_schedule, name="schedule"),
     path("assets/", views.assets, name="assets"),
+    path("reports/spending/", reports.spending, name="spending_report"),
+    path("reports/transactions/", reports.transactions, name="transaction_report"),
+    path("reports/annual/", reports.annual, name="annual_report"),
+    path("reports/assets/", reports.assets, name="asset_report"),
+    path("reports/cards/", reports.cards, name="card_report"),
     path("templates/", views.templates, name="templates"),
     path("templates/add/", views.template_form, name="templates_add"),
     path("templates/<int:pk>/edit/", views.template_form, name="templates_edit"),

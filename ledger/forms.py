@@ -322,13 +322,18 @@ class FilterForm(forms.Form):
         account.choices = [("", account.empty_label), *((kinds[k], rows) for k, rows in by_kind.items() if rows)]
 
         category = self.fields["category"]
-        category.queryset = book.accounts.filter(kind__in=CATEGORIES).select_related("parent")
+        category.queryset = book.accounts.filter(
+            Q(parent=None) | Q(parent__book=book), kind__in=CATEGORIES,
+        ).select_related("parent")
         parents = {item.parent_id for item in category.queryset if item.parent_id}
+        self.direct_category = None
         self.category_paths = {item.pk: str(item) for item in category.queryset if item.parent_id}
         groups = {}
         for item in sorted(category.queryset, key=choice_order):
             heading = f"{CATEGORIES[item.kind]} · {(item.parent or item).name}"
             label = f"{item.name} 전체" if item.pk in parents else item.name
+            if item.pk in parents and self.data.get("direct") == self.data.get("category") == str(item.pk):
+                self.direct_category = item
             groups.setdefault(heading, []).append((item.pk, label))
         category.choices = [("", category.empty_label), *groups.items()]
 

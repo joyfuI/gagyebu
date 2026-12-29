@@ -96,6 +96,7 @@ def entries(book):
     # 다른 장부의 분개가 섞인 거래는 일부만 표시하거나 수정하지 않는다.
     foreign = Posting.objects.filter(transaction_id=OuterRef("pk")).exclude(
         Q(account__book=book) & (Q(card=None) | Q(card__book=book))
+        & (Q(account__parent=None) | Q(account__parent__book=book))
         & (Q(statement=None) | Q(statement__card__book=book))
     )
     lines = Posting.objects.select_related("account__parent", "card", "statement").order_by("id")
@@ -127,15 +128,19 @@ def day_entries(request):
     })
 
 
-def month_calendar(book, day):
-    today = timezone.localdate()
-    month = (day or today).replace(day=1)
-    following = billing.shift_month(month, 1)
-    daily = entries(book).filter(date__gte=month, date__lt=following).values("date").annotate(
+def daily_totals(rows):
+    return rows.values("date").annotate(
         expense=Sum("lines__amount", filter=EXPENSE_LINES),
         income=Sum("lines__amount", filter=INCOME_LINES),
         transfer=Sum("lines__amount", filter=TRANSFER_LINES),
     )
+
+
+def month_calendar(book, day):
+    today = timezone.localdate()
+    month = (day or today).replace(day=1)
+    following = billing.shift_month(month, 1)
+    daily = daily_totals(entries(book).filter(date__gte=month, date__lt=following))
     by_date = {row["date"]: [(kind, label, row[kind]) for kind, label in ENTRY_KINDS.items()] for row in daily}
     totals = [(kind, label, sum(row[kind] or 0 for row in daily)) for kind, label in ENTRY_KINDS.items()]
     public = holidays.KR(years=month.year, categories="public", language="ko")
@@ -469,7 +474,7 @@ def history(request):
             value = data[field]
             if value:
                 lookup = Q(account=value)
-                if field == "category":
+                if field == "category" and not form.direct_category:
                     lookup |= Q(account__parent=value)
                 results = results.filter(pk__in=Posting.objects.filter(lookup).values("transaction_id"))
         if data["card"] or data["issuer"]:
@@ -521,7 +526,7 @@ def entry_back_url(request, entry):
             return bill_entry_url(entry, int(bill_id), installment)
     if source == "history":
         query = {key: value for key, value in request.GET.items()
-                 if key in FilterForm.base_fields or key in ("month", "page")}
+                 if key in FilterForm.base_fields or key in ("month", "page", "direct")}
     else:
         query = {"month": entry.date}
     return reverse("history", args=[book_id], query=query, fragment=fragment)

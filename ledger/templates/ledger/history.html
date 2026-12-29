@@ -29,6 +29,9 @@
         {% endif %}
       {% endfor %}
     </div>
+    {% if form.direct_category %}
+      <label><input type="checkbox" name="direct" value="{{ form.direct_category.pk }}" checked> {{ form.direct_category.name }} 직접 사용만 보기</label>
+    {% endif %}
   </details>
 </form>
 {{ form.category_paths|json_script:"category-paths" }}

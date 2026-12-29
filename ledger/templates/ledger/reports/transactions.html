@@ -1,0 +1,31 @@
+{% extends "ledger/reports/base.html" %}
+{% load dates money %}
+{% block report %}
+<p class="hint">{{ month|iso_date }} ~ {{ end|iso_date }} · 그래프 조각에 마우스를 올리거나 터치해 금액과 비율을 확인하세요. 제목이나 합계를 선택하면 상세 표가 열립니다.</p>
+<div class="rings" id="composition" tabindex="-1">
+  {% for key, chart in charts.items %}
+  <a class="ring-card" href="{% if key != kind %}{% querystring kind=key category=None %}{% endif %}#breakdown" {% if key == kind %}aria-current="true"{% endif %}>
+    <span>{{ chart.label }}{% if key == kind and parent %} › {{ parent.name }}{% elif key == 'transfer' %} · {% if side == 'out' %}출금{% else %}입금{% endif %}{% endif %}</span>
+    <span class="ring" aria-hidden="true">
+      {% if chart.base %}<canvas></canvas>{% endif %}
+      <span>{% if chart.base %}{{ chart.total|compact_won }}원{% else %}—{% endif %}</span>
+    </span>
+    {% if chart.base %}{{ chart.slices|json_script }}{% endif %}
+    <strong class="{{ key }}">{{ chart.total|won }}</strong>
+    <small>{% if not chart.rows %}거래 없음{% elif not chart.base %}비율 없음{% elif chart.base != chart.total %}비율 기준 {{ chart.base|won }}{% elif key == kind %}선택됨{% else %}상세 보기{% endif %}</small>
+  </a>
+  {% endfor %}
+</div>
+<div class="bar subsection" id="breakdown" tabindex="-1">
+  <h2>{{ groups.label }}{% if parent %} › {{ parent.name }}{% endif %} 구성비</h2>
+  {% if parent %}<a href="{% querystring category=None %}#group-{{ parent.pk }}">‹ 전체 {{ groups.label }}</a>{% endif %}
+  {% if kind == 'transfer' %}
+    <div class="switch">
+      <a href="{% querystring side='in' %}#composition" {% if side == 'in' %}aria-current="true"{% endif %}>입금 기준</a>
+      <a href="{% querystring side='out' %}#composition" {% if side == 'out' %}aria-current="true"{% endif %}>출금 기준</a>
+    </div>
+  {% endif %}
+</div>
+{% include "ledger/reports/groups.html" with label=groups.label %}
+{% if kind == 'transfer' %}<small>이체는 원금 기준입니다. 수수료와 할인은 지출에서 확인하세요.</small>{% endif %}
+{% endblock %}

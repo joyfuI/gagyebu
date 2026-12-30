@@ -11,7 +11,7 @@ User = get_user_model()
 DAY = date(2026, 12, 12)
 
 
-class LedgerTestCase(TestCase):
+class LedgerFixtures:
     @classmethod
     def setUpTestData(cls):
         cls.user = User.objects.create_user("tester")
@@ -28,12 +28,14 @@ class LedgerTestCase(TestCase):
     def setUp(self):
         self.client.force_login(self.user)
 
-    def url(self, name, *args):
-        return reverse(name, args=[self.book.pk, *args])
-
     def spend(self, amount=100, day=DAY, *, card=None):
         return services.record(self.book, self.user, "expense", day, "점심", [
             [(f"a{self.food.pk}", amount)], [(f"c{(card or self.card).pk}", amount)]])
+
+
+class LedgerTestCase(LedgerFixtures, TestCase):
+    def url(self, name, *args):
+        return reverse(name, args=[self.book.pk, *args])
 
     def credit_card(self, name, *, issuer="신한카드", bank=None, due=14, **dates):
         return self.book.cards.create(

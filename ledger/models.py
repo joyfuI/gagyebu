@@ -53,6 +53,54 @@ class Membership(models.Model):
     def __str__(self):
         return str(self.user)
 
+    @transaction.atomic
+    def save(self, *args, **kwargs):
+        if not self._state.adding:
+            # 관리자에서 같은 참여 행의 사용자를 교체해도 과거 승인을 넘기지 않는다.
+            if not Membership.objects.filter(pk=self.pk, user_id=self.user_id, book_id=self.book_id).exists():
+                self.mcpbookaccess_set.all().delete()
+            elif self.role != "editor":
+                self.mcpbookaccess_set.update(can_write=False)
+        super().save(*args, **kwargs)
+
+
+class McpConnection(models.Model):
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, models.CASCADE)
+    application = models.ForeignKey("oauth2_provider.Application", models.CASCADE)
+    resource = models.URLField()
+    default_book = models.ForeignKey(Book, models.SET_NULL, null=True)
+    created = models.DateTimeField(auto_now_add=True)
+    # 한 번 승인할 때마다 새 연결을 만들고 코드 교환 후에는 토큰 묶음으로 찾는다.
+    grant = models.OneToOneField("oauth2_provider.Grant", models.SET_NULL, null=True)
+    family = models.UUIDField(unique=True, null=True)
+
+    def permissions(self):
+        return self.access.filter(membership__user_id=self.user_id).select_related("membership__book")
+
+
+class McpBookAccess(models.Model):
+    connection = models.ForeignKey(McpConnection, models.CASCADE, related_name="access")
+    membership = models.ForeignKey(Membership, models.CASCADE)
+    can_write = models.BooleanField(default=False)
+
+    class Meta:
+        unique_together = ("connection", "membership")
+
+    @property
+    def writable(self):
+        return self.can_write and self.membership.role == "editor"
+
+
+class McpEntryRequest(models.Model):
+    connection = models.ForeignKey(McpConnection, models.CASCADE, related_name="requests")
+    request_id = models.CharField(max_length=100)
+    book = models.ForeignKey(Book, models.CASCADE)
+    fingerprint = models.CharField(max_length=64)
+    result = models.JSONField()
+
+    class Meta:
+        unique_together = ("connection", "request_id")
+
 
 ASSETS = {
     "cash": "현금", "bank": "입출금통장", "saving": "저축",
@@ -241,6 +289,12 @@ class Transaction(models.Model):
                 on_left = p.amount > 0
             (left if on_left else right).append(p)
         return left, right
+
+
+def lines_in_book(book):
+    return models.Q(lines__transaction__book=book) & (
+        models.Q(lines__transaction__purchase=None) | models.Q(lines__transaction__purchase__book=book)
+    )
 
 
 class Posting(models.Model):

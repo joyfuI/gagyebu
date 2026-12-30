@@ -34,6 +34,7 @@
     {% if not editor %}<span class="tag">조회 전용</span>{% endif %}
     {% endif %}
     <span class="username">{{ user.get_username }}</span>
+    <a class="mcp-link" href="{% url 'mcp_connections' %}" aria-label="내 MCP 연결"><span>내 </span>MCP<span> 연결</span></a>
     <form method="post" action="{% url 'logout' %}">{% csrf_token %}<button class="logout">로그아웃</button></form>
   </header>
   <main id="main">

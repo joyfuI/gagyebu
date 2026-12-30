@@ -16,7 +16,7 @@ from .models import (
 )
 from .services import (
     SIDES, change_category, choice_data, choice_order, choices_for, entry_lines, opening_line,
-    reschedule, set_opening,
+    record, reschedule, set_opening,
 )
 
 
@@ -148,6 +148,14 @@ class EntryForm(MemoForm):
     def rows(self):
         return [list(zip(self.data.getlist(side), self.data.getlist(side + "_amount")))
                 for side in ("left", "right")]
+
+    def record(self, book, user, pk, version, **kwargs):
+        data = self.cleaned_data
+        return record(
+            book, user, data["kind"], data["date"], data["memo"], data["sides"], pk, version,
+            extra=data["extra"] or 0, extra_category=data["extra_category"],
+            months=data["months"] or 1, rate=data["rate"], discount=data["discount"] or 0, **kwargs,
+        )
 
     def clean(self):
         cleaned = super().clean()

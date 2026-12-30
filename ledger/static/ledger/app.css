@@ -90,6 +90,10 @@ aside nav a[aria-current]{background:#315fc8;color:white;font-weight:700}
 header{height:68px;padding:0 4%;background:white;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:16px}
 header #books{border:0;margin:0;width:auto;max-width:50%;padding-left:0;font-size:17px;font-weight:700}
 .username{margin-left:auto;font-size:14px;color:var(--soft);max-width:30%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.mcp-link{font-size:14px;white-space:nowrap}
+.mcp{max-width:680px;overflow-wrap:anywhere}
+.mcp .panel{margin-top:16px}
+.mcp label{margin:16px 0}
 .logout{font-size:13px;border-left:1px solid var(--line);padding-left:16px;white-space:nowrap}
 #toggle{display:none}
 #main{width:min(92%,1040px);margin:36px auto 72px}
@@ -404,6 +408,8 @@ tbody .transaction-count,tbody .transaction-count a{font-weight:400}
   .login-panel .hint{margin-bottom:20px}
   .login-panel .primary{margin:0}
   header{gap:10px}
+  .mcp-link span,header:has(#books) .username{display:none}
+  header:has(#books) .mcp-link{margin-left:auto}
   header #books{font-size:16px;max-width:44%}
   header .tag{font-size:12px}
   .logout{padding-left:8px}

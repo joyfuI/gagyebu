@@ -12,7 +12,8 @@ from .billing import (
     bill_for, billing_month, bills, installment_fee, issuer_bills, schedule, shift_month, statement_dates,
 )
 from .models import (
-    ASSETS, CATEGORIES, DEBTS, LIABILITIES, MAX_WON, Card, CardStatement, Posting, Transaction, kr, month_day,
+    ASSETS, CATEGORIES, DEBTS, LIABILITIES, MAX_WON, Card, CardStatement, Posting, Transaction, kr,
+    lines_in_book, month_day,
 )
 
 
@@ -127,24 +128,29 @@ def check_version(entry, version):
         raise ValidationError("이미 변경된 거래입니다. 새로고침 후 다시 확인하세요.")
 
 
+def entry_accounts(book):
+    return book.accounts.exclude(kind__in=["credit", "equity"]).filter(
+        Q(parent=None) | Q(parent__book=book)).select_related("parent")
+
+
 def choices_for(book, original=None):
-    accounts = book.accounts.select_related("parent").exclude(kind__in=["credit", "equity"])
-    parents = {a.parent_id for a in accounts if a.parent_id}
+    accounts = {a.pk: a for a in entry_accounts(book)}
+    parents = {a.parent_id for a in accounts.values() if a.parent_id}
     cards = book.cards.select_related("liability", "bank")
     options = {}
-    for account in accounts:
+    for account in accounts.values():
         if account.kind not in CATEGORIES or (account.category_enabled and account.pk not in parents):
             options[f"a{account.pk}"] = account
     for card in cards:
         options[f"c{card.pk}"] = card
     if original:
         for line in original.lines.all():
-            if line.account_id in parents:
+            if line.account_id in parents or (not line.card_id and line.account_id not in accounts):
                 continue
             if line.card_id and line.card.kind == "debit":
                 # 체크카드 연결계좌가 바뀐 뒤에도 기존 거래의 출금 계정은 유지한다.
                 line.card.bank = line.account
-            options[line.key] = line.card or line.account
+            options[line.key] = line.card or accounts[line.account_id]
     return options
 
 
@@ -300,7 +306,7 @@ def _fee(entry, card, line, amount, user, existing=None):
         if not category:
             raise ValidationError("기존 할부 수수료의 지출 분류를 확인하세요.")
     else:
-        category = entry.book.accounts.select_related("parent").filter(
+        category = entry_accounts(entry.book).filter(
             kind="expense", parent__name="금융", name="수수료").first()
         if not category or not category.category_enabled:
             raise ValidationError("사용 중인 금융 › 수수료 분류가 필요합니다.")
@@ -513,6 +519,8 @@ def edit_settled(book, user, pk, version, memo, categories):
 def eliminate(book, pk, user_version, *, cancel=False):
     entry = book.entries.get(pk=pk)
     check_version(entry, user_version)
+    if entry.adjustments.exclude(book=book).exists():
+        raise ValidationError("연결 거래의 장부를 확인하세요.")
     if cancel:
         if not entry.settlement:
             raise ValidationError("납부 내역이 아닙니다.")
@@ -713,11 +721,12 @@ def set_opening(account, user, amount, day, card=None):
 
 def balances(book, day, *, show_hidden=False):
     previous = day.replace(day=1)
+    valid = lines_in_book(book)
     accounts = book.accounts.filter(
         Q(started=None) | Q(started__lte=day), kind__in=[*ASSETS, *LIABILITIES]
     ).annotate(
-        current=Sum("lines__amount", filter=Q(lines__transaction__book=book, lines__transaction__date__lte=day), default=0),
-        prior=Sum("lines__amount", filter=Q(lines__transaction__book=book, lines__transaction__date__lt=previous), default=0),
+        current=Sum("lines__amount", filter=valid & Q(lines__transaction__date__lte=day), default=0),
+        prior=Sum("lines__amount", filter=valid & Q(lines__transaction__date__lt=previous), default=0),
     ).order_by("position", "id")
     by_kind = defaultdict(list)
     hidden = {"assets": 0, "debts": 0}

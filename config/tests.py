@@ -9,11 +9,23 @@ from unittest import TestCase
 from unittest.mock import patch
 
 from django.core.exceptions import ImproperlyConfigured
+from django.test import Client, override_settings
 
 from .backup import SEOUL, BackupPolicy, backup_database
 
 
 class ProductionSettingsTests(TestCase):
+    @override_settings(ALLOWED_HOSTS=["one.test", "two.test"])
+    def test_mcp_resource_uses_verified_origin(self):
+        path = "/.well-known/oauth-protected-resource/mcp"
+        client = Client()
+        for host in ("one.test", "two.test:8443"):
+            data = client.get(path, secure=True, HTTP_HOST=host, HTTP_X_FORWARDED_HOST="other.test").json()
+            self.assertEqual(data["resource"], f"https://{host}/mcp")
+            self.assertEqual(data["authorization_servers"], [f"https://{host}"])
+        with self.assertLogs("django.security.DisallowedHost", level="ERROR"):
+            self.assertEqual(client.get(path, secure=True, HTTP_HOST="other.test").status_code, 400)
+
     def test_allowed_hosts(self):
         with patch.dict(os.environ, {"DJANGO_SECRET_KEY": "abcde12345" * 6}, clear=True):
             self.assertEqual(run_module("config.production")["ALLOWED_HOSTS"], ["*"])

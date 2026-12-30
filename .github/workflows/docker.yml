@@ -71,6 +71,7 @@ jobs:
           '
           docker run --rm -i --network "$PROXY_NETWORK" --ip "$FORWARDED_ALLOW_IPS" \
             "$GAGYEBU_IMAGE:latest" python - <<'PY'
+          import json
           import re
           from http.client import HTTPConnection
 
@@ -95,12 +96,23 @@ jobs:
                       assert headers["Content-Encoding"] == "gzip", path
           get("/static/ledger/entry.js")
           get("/static/ledger/schedule.js")
+          base = "https://ledger.example.com"
+          resource = "/.well-known/oauth-protected-resource/mcp"
+          assert json.loads(get(resource)[0])["resource"] == base + "/mcp"
+          assert json.loads(get("/.well-known/oauth-authorization-server")[0])["issuer"] == base
+          conn.request("POST", "/mcp", headers={
+              "Host": "ledger.example.com", "X-Forwarded-Proto": "https",
+          })
+          response = conn.getresponse()
+          assert response.status == 401 and base + resource in response.headers["WWW-Authenticate"]
           PY
           docker compose exec -T web run-as-app sh -ec 'test -s backups/ledger-????-??-??.sqlite3'
           docker compose exec -T web run-as-app python manage.py shell -c \
             'from django.contrib.auth import get_user_model; get_user_model().objects.create_user("ci-volume-check")'
           snapshot=$(docker compose exec -T web run-as-app python -m config.backup)
           before=$(docker compose exec -T web run-as-app stat -c '%i %y' "$snapshot")
+          docker compose stop web
+          docker compose run --rm --no-deps --pull never -T web python manage.py invalidate_restored_access
           docker compose up -d --pull never --force-recreate --wait --wait-timeout 120 web
           test "$before" = "$(docker compose exec -T web run-as-app stat -c '%i %y' "$snapshot")"
           docker compose exec -T web run-as-app python manage.py shell -c \

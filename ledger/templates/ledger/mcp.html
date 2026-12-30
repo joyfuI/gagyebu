@@ -1,0 +1,42 @@
+{% extends "ledger/base.html" %}
+{% block content %}
+<div class="mcp">
+  {% if app %}
+    <form class="panel" method="post">
+      {% csrf_token %}
+      <h2>{{ app.name|default:"이름 없는 앱" }}</h2>
+      <p>앱 도메인 <strong>{{ domain }}</strong><br>돌아갈 주소 {{ callback }}</p>
+      <p>신뢰하는 앱인지 확인하세요. 읽기 전용은 거래 메모를 포함한 장부 조회를 허용합니다. 읽기/쓰기는 거래 등록과 수정을 즉시 반영하고, 삭제는 앱에서 한 번 더 확인합니다.</p>
+      {% if previous %}
+        <label><span class="field-label">연결 방식</span>
+          <select name="replace">
+            <option value="">새 연결 추가</option>
+            {% for old in previous %}<option value="{{ old.pk }}">연결 #{{ old.pk }} 교체 · {{ old.created|date:"Y-m-d H:i" }} 승인</option>{% endfor %}
+          </select>
+        </label>
+        <p>교체를 승인하면 해당 연결의 기존 토큰은 더 이상 사용할 수 없습니다.</p>
+      {% endif %}
+      {% include "ledger/mcp_books.html" %}
+      <div class="actions">
+        <button class="outline" name="action" value="deny" formnovalidate>취소</button>
+        {% if options %}<button class="primary" name="action" value="allow">연결 승인</button>{% endif %}
+      </div>
+    </form>
+  {% else %}
+    <p>AI 앱에서 Streamable HTTP 주소로 <strong>{{ endpoint }}</strong>를 입력하세요. 장부를 추가하거나 쓰기를 허용하려면 앱에서 다시 연결하고 교체할 연결을 선택하세요.</p>
+    {% for connection, options in connections %}
+      <form class="panel" method="post">
+        {% csrf_token %}
+        <input type="hidden" name="connection" value="{{ connection.pk }}">
+        <h2>{{ connection.application.name }} #{{ connection.pk }}</h2>
+        <p>{{ connection.application.client_id }}<br>{{ connection.resource }} · {{ connection.created|date:"Y-m-d H:i" }} 승인</p>
+        {% include "ledger/mcp_books.html" %}
+        <div class="actions">
+          {% if options %}<button class="primary" name="action" value="save">변경 저장</button>{% endif %}
+          <button class="danger" name="action" value="revoke" formnovalidate>연결 해제</button>
+        </div>
+      </form>
+    {% empty %}<div class="panel">아직 연결한 앱이 없습니다.</div>{% endfor %}
+  {% endif %}
+</div>
+{% endblock %}

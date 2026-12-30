@@ -27,7 +27,7 @@ from .forms import (
 )
 from .models import (
     ACCOUNT_KINDS, CATEGORIES, ENTRY_KINDS, KINDS, CardStatement, Membership, Posting, TemplateLine,
-    TransactionTemplate, date_limits, month_day,
+    TransactionTemplate, date_limits, lines_in_book, month_day,
 )
 
 EXPENSE_LINES = Q(lines__account__kind="expense")
@@ -92,14 +92,15 @@ def page(request, template, title, section, *, limits=None, **context):
 
 
 def entries(book):
-    # 다른 장부의 분개가 섞인 거래는 일부만 표시하거나 수정하지 않는다.
+    # 다른 장부의 원거래나 분개가 섞인 거래는 일부만 표시하거나 수정하지 않는다.
     foreign = Posting.objects.filter(transaction_id=OuterRef("pk")).exclude(
         Q(account__book=book) & (Q(card=None) | Q(card__book=book))
         & (Q(account__parent=None) | Q(account__parent__book=book))
         & (Q(statement=None) | Q(statement__card__book=book))
     )
     lines = Posting.objects.select_related("account__parent", "card", "statement").order_by("id")
-    return book.entries.filter(~Exists(foreign)).select_related("author", "editor").prefetch_related(
+    rows = book.entries.filter(Q(purchase=None) | Q(purchase__book=book), ~Exists(foreign))
+    return rows.select_related("author", "editor").prefetch_related(
         Prefetch("lines", queryset=lines))
 
 
@@ -171,6 +172,22 @@ def entry_fields(form, options):
     return {"choices": choices, "types": services.SIDES, "labels": SIDE_LABELS, "groups": {**ACCOUNT_KINDS, "card": "카드"}}
 
 
+def entry_initial(original, editing=True):
+    initial = dict(date=original.date if editing else timezone.localdate(), memo=original.memo,
+                   amount=original.amount, kind=original.kind)
+    linked = False
+    rows = [[(p.key, abs(p.amount)) for p in side] for side in original.sides]
+    if original.extra:
+        initial.update(extra=original.extra.amount, extra_category=original.extra.key)
+        rows[1][0] = (rows[1][0][0], original.amount)
+    if any(p.installment for p in original.lines.all()):
+        linked = True
+        child = original.adjustments.filter(book_id=original.book_id, component=0).first()
+        initial.update(months=len(rows[1]), rate=original.annual_rate, discount=-child.amount if child else None)
+        rows[1] = [(rows[1][0][0], original.amount)]
+    return initial, rows, linked
+
+
 @member_view
 def write(request, pk=None, copy=False):
     if not request.can_edit:
@@ -208,21 +225,11 @@ def write(request, pk=None, copy=False):
     rows = [[("", "")], [("", "")]]
     version = original.version if editing else ""
     if original:
-        initial.update(date=original.date if editing else timezone.localdate(), memo=original.memo,
-                       amount=original.amount, kind=original.kind)
+        initial, rows, linked = entry_initial(original, editing)
         if request.method == "GET" and any(
             p.account.kind in CATEGORIES and p.key not in options for p in original.lines.all()
         ):
             messages.info(request, "현재 선택할 수 없는 분류가 있습니다. 거래를 저장하려면 분류를 다시 선택하세요.")
-        rows = [[(p.key, abs(p.amount)) for p in side] for side in original.sides]
-        if original.extra:
-            initial.update(extra=original.extra.amount, extra_category=original.extra.key)
-            rows[1][0] = (rows[1][0][0], original.amount)
-        if any(p.installment for p in original.lines.all()):
-            linked = True
-            child = original.adjustments.filter(book=request.book, component=0).first()
-            initial.update(months=len(rows[1]), rate=original.annual_rate, discount=-child.amount if child else None)
-            rows[1] = [(rows[1][0][0], original.amount)]
     elif request.method != "POST" and "date" in request.GET:
         initial["date"] = read_day(request.GET["date"])
     form = EntryForm(request.POST if request.method == "POST" else None, initial=initial)
@@ -234,12 +241,8 @@ def write(request, pk=None, copy=False):
             data = form.cleaned_data
             try:
                 previewing = "preview" in request.POST
-                result = services.record(
-                    request.book, request.user, data["kind"], data["date"], data["memo"], data["sides"],
-                    pk if editing else None, version, extra=data["extra"] or 0, extra_category=data["extra_category"],
-                    months=data["months"] or 1, rate=data["rate"], discount=data["discount"] or 0,
-                    preview=previewing, confirmation=request.POST.get("confirm_schedule"),
-                )
+                result = form.record(request.book, request.user, pk if editing else None, version,
+                                     preview=previewing, confirmation=request.POST.get("confirm_schedule"))
                 if previewing:
                     preview = result
                 else:
@@ -425,27 +428,34 @@ def template_delete(request, pk):
     return redirect(management_url(request.book, "templates", item.kind))
 
 
-def periods(request, limits):
-    month = read_day(request.GET.get("month"), timezone.localdate(), limits=limits).replace(day=1)
+def periods(params, limits):
+    month = read_day(params.get("month"), timezone.localdate(), limits=limits).replace(day=1)
     return dict(month=month, prev=billing.shift_month(month, -1), next=billing.shift_month(month, 1))
 
 
 @member_view
 @require_safe
 def history(request, choices=False):
-    params = request.GET.copy()
+    context = history_data(request.book, request.GET, choices)
+    if choices:
+        return render(request, "ledger/history.html#choices", context)
+    return page(request, "history", "거래 내역", "history", **context)
+
+
+def history_data(book, params, choices=False):
+    params = params.copy()
     today = timezone.localdate()
-    results = entries(request.book)
+    results = entries(book)
     limits = month_limits(results, "date")
     period = params.get("period")
     until = read_day(params.get("end"), limits=limits) if period == "until" else None
     dates = {}
     if period not in ("all", "until"):
         params["period"] = period = "range"
-        dates = periods(request, limits)
+        dates = periods(params, limits)
         params.setdefault("start", dates["month"].isoformat())
         params.setdefault("end", (dates["next"] - timedelta(days=1)).isoformat())
-    form = FilterForm(request.book, params, limits=limits,
+    form = FilterForm(book, params, limits=limits,
                       initial={"start": today.replace(day=1), "end": month_day(today, 31)})
     valid = form.is_valid()
     data = form.cleaned_data
@@ -461,7 +471,7 @@ def history(request, choices=False):
             dates.update(range_start=start, range_end=end)
     form.set_period_choices(results, start, end, today)
     if choices:
-        return render(request, "ledger/history.html#choices", {"form": form})
+        return {"form": form}
 
     results = results.annotate(
         total=Sum("lines__amount", filter=(
@@ -483,7 +493,7 @@ def history(request, choices=False):
                     lookup |= Q(account__parent=value)
                 results = results.filter(pk__in=Posting.objects.filter(lookup).values("transaction_id"))
         if data["card"] or data["issuer"]:
-            cards = request.book.cards.all()
+            cards = book.cards.all()
             if data["card"]:
                 cards = cards.filter(pk=data["card"].pk)
             if data["issuer"]:
@@ -500,14 +510,14 @@ def history(request, choices=False):
         expense=Sum("cost", default=0),
         transfer=Sum("total", filter=Q(kind__in=("transfer", "payment", "payout")), default=0),
     )
-    records = Paginator(results.order_by("-date", "-pk"), 40).get_page(request.GET.get("page"))
+    records = Paginator(results.order_by("-date", "-pk"), 40).get_page(params.get("page"))
 
     def page_numbers(size):
         pages = records.paginator.page_range
         start = max(0, min(records.number - 1 - size // 2, len(pages) - size))
         return pages[start:start + size]
 
-    return page(request, "history", "거래 내역", "history", form=form, transactions=records,
+    return dict(form=form, transactions=records,
                 page_numbers=page_numbers(5), mobile_pages=page_numbers(3),
                 period=period, until=until, today=today, limits=limits, **totals, **dates)
 
@@ -578,7 +588,7 @@ def assets(request):
 @member_view
 def statements(request):
     limits = month_limits(CardStatement.objects.filter(card__book=request.book), "month")
-    dates = periods(request, limits)
+    dates = periods(request.GET, limits)
     if request.method == "POST":
         try:
             day = DateField().clean(request.POST.get("date"))
@@ -622,7 +632,7 @@ def bill(request, pk):
         else:
             messages.success(request, "입금을 기록했습니다." if deposit else "납부를 기록했습니다.")
             return redirect("bill", request.book.pk, pk)
-    lines = row.lines.filter(transaction__book=request.book, card=row.card,
+    lines = row.lines.filter(transaction__in=entries(request.book), card=row.card,
                              account=row.card.liability).select_related("transaction").annotate(
         entry_size=Count("transaction__lines")).order_by("-transaction__date", "-id")
     return page(request, "bill", row.card.name, "statements", row=row, form=form, lines=lines, snapshot=snapshot)
@@ -786,7 +796,7 @@ def manage(request, section):
     items = managed(request.book, section)
     kind = "income" if request.GET.get("kind") == "income" else "expense"
     if request.method != "POST":
-        book_lines = Q(lines__transaction__book=request.book)
+        book_lines = lines_in_book(request.book)
         items = items.annotate(
             transaction_count=Count("lines__transaction_id", filter=book_lines, distinct=True),
         ).order_by("position", "id")
@@ -806,7 +816,7 @@ def manage(request, section):
     if section == "categories":
         # 같은 거래에 여러 소분류가 있어도 대분류에서는 한 번만 센다.
         totals = dict(Posting.objects.filter(
-            transaction__book=request.book, account__book=request.book, account__kind=kind,
+            transaction__in=entries(request.book), account__book=request.book, account__kind=kind,
         ).values(root=Coalesce("account__parent_id", "account_id")).annotate(
             count=Count("transaction_id", distinct=True),
         ).values_list("root", "count"))

@@ -44,6 +44,18 @@ document.addEventListener("input", event => {
   if (event.target.matches("input[data-won]") && !event.isComposing) formatAmount(event.target, event);
 }, true);
 
+for (const select of document.querySelectorAll(".mcp select[name=default]")) {
+  function updateDefaultBooks() {
+    for (const option of select.options) {
+      if (!option.value) continue;
+      option.disabled = !select.form.querySelector(`[data-book="${option.value}"]`).value;
+      if (option.disabled && option.selected) select.value = "";
+    }
+  }
+  select.form.addEventListener("change", updateDefaultBooks);
+  updateDefaultBooks();
+}
+
 const menu = document.querySelector("#toggle");
 function toggleMenu(open) {
   document.body.classList.toggle("menu-open", open);

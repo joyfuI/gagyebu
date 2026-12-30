@@ -1,0 +1,21 @@
+{% for member, current in options %}
+  <label><span class="field-label">{{ member.book }} #{{ member.book_id }}</span>
+    <select name="book_{{ member.pk }}" data-book="{{ member.book_id }}">
+      <option value="">접근 안 함</option>
+      <option value="read"{% if current == 'read' %} selected{% endif %}>읽기 전용</option>
+      {% if member.role == 'editor' and current != 'read' %}
+        <option value="write"{% if current == 'write' %} selected{% endif %}>읽기/쓰기</option>
+      {% endif %}
+    </select>
+  </label>
+{% empty %}<p>접근할 수 있는 장부가 없습니다.</p>{% endfor %}
+{% if options %}
+  <label><span class="field-label">장부를 지정하지 않았을 때 사용할 기본 장부</span>
+    <select name="default" required>
+      <option value="">허용한 장부 중 선택</option>
+      {% for member, current in options %}
+        <option value="{{ member.book_id }}"{% if member.book_id == connection.default_book_id %} selected{% endif %}>{{ member.book }} #{{ member.book_id }}</option>
+      {% endfor %}
+    </select>
+  </label>
+{% endif %}

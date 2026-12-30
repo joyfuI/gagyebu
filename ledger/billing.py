@@ -9,7 +9,7 @@ from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db.models import F, Max, Q, Sum
 
-from .models import MAX_WON, CardStatement, business_day, date_limits, month_day
+from .models import MAX_WON, CardStatement, business_day, date_limits, lines_in_book, month_day
 
 
 def shift_month(day, step):
@@ -38,8 +38,7 @@ def allocate(usage, paid, payout, available):
 
 def bills(cards):
     # 미납액은 원래 청구월에 남기고 초과 환불만 다음 청구월에서 차감한다.
-    valid = Q(lines__transaction__book=F("card__book"), lines__card=F("card"),
-              lines__account=F("card__liability"))
+    valid = lines_in_book(F("card__book")) & Q(lines__card=F("card"), lines__account=F("card__liability"))
     payments = Q(lines__transaction__kind="payment")
     payouts = Q(lines__transaction__kind="payout")
     rows = CardStatement.objects.filter(card__in=cards).select_related("card__bank", "card__liability").annotate(

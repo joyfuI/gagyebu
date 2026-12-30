@@ -35,20 +35,20 @@ def trend(labels, series, extras):
     return dict(labels=labels, plots=plots, extras=extras)
 
 
-def month_context(request, rows):
+def month_context(params, rows):
     today = timezone.localdate()
     limits = month_limits(rows, "date")[0], today
-    dates = periods(request, limits)
+    dates = periods(params, limits)
     end = min(today, month_day(dates["month"], 31))
     return dict(**dates, today=today, limits=limits, end=end)
 
 
-def category_filter(request, kind):
-    roots = request.book.accounts.filter(
-        kind=kind, parent=None, children__book=request.book, children__kind=kind,
+def category_filter(book, params, kind):
+    roots = book.accounts.filter(
+        kind=kind, parent=None, children__book=book, children__kind=kind,
     ).distinct() if kind in CATEGORIES else ()
     parents = {str(account.pk): account for account in roots}
-    value = request.GET.get("category")
+    value = params.get("category")
     if value is not None and value not in parents:
         raise Http404
     return parents.get(value), set(parents.values())
@@ -159,11 +159,16 @@ def month_summary(daily, end):
 @member_view
 @require_safe
 def spending(request):
-    rows = entries(request.book)
-    context = month_context(request, rows)
+    return page(request, "reports/spending", "월간 소비 리포트", "spending_report",
+                **spending_data(request.book, request.GET))
+
+
+def spending_data(book, params):
+    rows = entries(book)
+    context = month_context(params, rows)
     start, end, prev = context["month"], context["end"], context["prev"]
     prev_end = month_day(prev, end.day if end == context["today"] else 31)
-    parent, parents = category_filter(request, "expense")
+    parent, parents = category_filter(book, params, "expense")
     rows = rows.filter(Q(date__range=(start, end)) | Q(date__range=(prev, prev_end)))
     daily = {r["date"]: r for r in daily_totals(rows)}
     current, previous = month_summary(daily, end), month_summary(daily, prev_end)
@@ -179,7 +184,7 @@ def spending(request):
     purchases = [(t, amount + discounts.get(t.pk, 0)) for t in expenses
                  if t.date >= start and t.kind == "expense" and not t.purchase_id and (amount := t.amount) > 0]
     purchases.sort(key=lambda pair: -pair[1])
-    return page(request, "reports/spending", "월간 소비 리포트", "spending_report", **context,
+    return dict(**context,
                 prev_end=prev_end, totals=totals, expanded=parent, kind="expense",
                 groups=category_groups(expenses, "expense", start, parents, nested=True),
                 payments=method_groups(expenses, start),
@@ -191,14 +196,19 @@ def spending(request):
 @member_view
 @require_safe
 def transactions(request):
-    rows = entries(request.book)
-    context = month_context(request, rows)
+    return page(request, "reports/transactions", "월간 거래 리포트", "transaction_report",
+                **transactions_data(request.book, request.GET))
+
+
+def transactions_data(book, params):
+    rows = entries(book)
+    context = month_context(params, rows)
     start = context["month"]
-    kind = request.GET.get("kind", "expense")
-    side = request.GET.get("side", "in")
+    kind = params.get("kind", "expense")
+    side = params.get("side", "in")
     if kind not in ENTRY_KINDS or side not in ("in", "out"):
         raise Http404
-    parent, parents = category_filter(request, kind)
+    parent, parents = category_filter(book, params, kind)
     rows = list(rows.filter(date__range=(start, context["end"])).exclude(kind="opening"))
     charts = {}
     for key, label in ENTRY_KINDS.items():
@@ -217,7 +227,7 @@ def transactions(request):
             slices.append(dict(name=row["name"], amount=str(row["amount"]), share=row["share"],
                                count=row["count"], color=row["color"]))
         charts[key] = dict(label=label, slices=slices, **groups)
-    return page(request, "reports/transactions", "월간 거래 리포트", "transaction_report", **context,
+    return dict(**context,
                 kind=kind, side=side, parent=parent, charts=charts, groups=charts[kind],
                 has_slices=any(chart["slices"] for chart in charts.values()))
 
@@ -225,11 +235,16 @@ def transactions(request):
 @member_view
 @require_safe
 def annual(request):
+    return page(request, "reports/annual", "연간 수입·지출 리포트", "annual_report",
+                **annual_data(request.book, request.GET))
+
+
+def annual_data(book, params):
     today = timezone.localdate()
-    rows = entries(request.book)
+    rows = entries(book)
     low = month_limits(rows, "date")[0]
     years = range(today.year, low.year - 1, -1)
-    value = request.GET.get("year", str(today.year))
+    value = params.get("year", str(today.year))
     if value not in {str(y) for y in years}:
         raise Http404
     year = int(value)
@@ -256,20 +271,24 @@ def annual(request):
     graph = trend([services.iso_month(r["month"]) for r in months], [
         (label, key, [r[key] for r in elapsed]) for key, label in SUMMARY.items()
     ], [{"저축률": r["rate"]} for r in elapsed])
-    return page(request, "reports/annual", "연간 수입·지출 리포트", "annual_report",
-                years=years, year=year, start=start, end=end, months=months, current=today.replace(day=1),
+    return dict(years=years, year=year, start=start, end=end, months=months, current=today.replace(day=1),
                 totals=totals, averages=averages, count=len(completed), graph=graph, min_date=low)
 
 
 @member_view
 @require_safe
 def assets(request):
-    context = month_context(request, entries(request.book))
-    show_hidden = request.GET.get("show_hidden") == "1"
+    return page(request, "reports/assets", "자산 변동 리포트", "asset_report",
+                **assets_data(request.book, request.GET))
+
+
+def assets_data(book, params):
+    context = month_context(params, entries(book))
+    show_hidden = params.get("show_hidden") == "1"
     snapshots = []
     for offset in range(-12, 1):
         day = min(context["end"], month_day(billing.shift_month(context["month"], offset), 31))
-        balances = services.balances(request.book, day, show_hidden=show_hidden)
+        balances = services.balances(book, day, show_hidden=show_hidden)
         snapshots.append(dict(day=day, **balances))
     baseline, *months = snapshots
     changes = []
@@ -284,7 +303,7 @@ def assets(request):
         (label, key, [r[key] for r in months])
         for label, key in (("총자산", "total"), ("총부채", "debt"), ("순자산", "net"))
     ], [{"순자산 전월 대비": signed_won(r["change"])} for r in months])
-    return page(request, "reports/assets", "자산 변동 리포트", "asset_report", **context,
+    return dict(**context,
                 baseline=baseline["day"], months=months, changes=changes, graph=graph, show_hidden=show_hidden)
 
 
@@ -318,15 +337,19 @@ def installments(book, unpaid):
 @member_view
 @require_safe
 def cards(request):
+    return page(request, "reports/cards", "카드 결제 예정 리포트", "card_report", **cards_data(request.book))
+
+
+def cards_data(book):
     today = timezone.localdate()
     end = month_day(billing.shift_month(today, 3), today.day)
     if end.day == today.day:
         end -= timedelta(days=1)
-    cards = request.book.cards.filter(kind="credit", bank__book=request.book, liability__book=request.book)
+    cards = book.cards.filter(kind="credit", bank__book=book, liability__book=book)
     unpaid = {b.pk: b for b in billing.bills(cards) if b.outstanding}
     upcoming = [b for b in unpaid.values() if today <= b.due <= end]
     overdue = [b for b in unpaid.values() if b.due < today]
-    return page(request, "reports/cards", "카드 결제 예정 리포트", "card_report", today=today, end=end,
+    return dict(today=today, end=end,
                 upcoming=payment_groups(upcoming), overdue=payment_groups(overdue),
                 amount=sum(b.outstanding for b in upcoming), late=sum(b.outstanding for b in overdue),
-                installments=list(installments(request.book, unpaid)))
+                installments=list(installments(book, unpaid)))

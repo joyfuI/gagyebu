@@ -1,5 +1,15 @@
 "use strict";
 
+function memoAmount(text) {
+  let sum = null;
+  for (const [, value] of text.matchAll(/(-?\d[\d,.]*)[ \t]*원/g)) {
+    // 소수나 쉼표 위치가 잘못된 금액의 뒷자리만 더하지 않는다.
+    if (!/^-?(?:\d+|\d{1,3}(?:,\d{3})+)$/.test(value)) continue;
+    sum = (sum ?? 0n) + BigInt(value.replaceAll(",", ""));
+  }
+  return sum;
+}
+
 const entry = document.querySelector("#entry");
 const save = document.querySelector("#save");
 entry?.addEventListener("keydown", e => {
@@ -20,6 +30,8 @@ if (entry?.elements.kind) {
   const {choices, rows, types, groups, labels, retained} = JSON.parse(document.querySelector("#options").textContent);
   const sides = [...entry.querySelectorAll("[data-side]")];
   const total = entry.elements.amount;
+  const memo = entry.elements.memo;
+  let lastMemo;
   const output = document.querySelector("#difference");
   const accountHint = document.querySelector("#account-hint");
   const refundHint = document.querySelector("#refund-hint");
@@ -194,6 +206,7 @@ if (entry?.elements.kind) {
   }
 
   function draw(values) {
+    lastMemo = memo.value;
     total.inputMode = kind() === "transfer" ? "numeric" : "text";
     formatAmount(total);
     sides.forEach((side, index) => {
@@ -265,11 +278,21 @@ if (entry?.elements.kind) {
   if (date) window.addEventListener("pageshow", () => {
     if (date.value !== date.defaultValue) refreshDayEntries();
   });
-  entry.addEventListener("input", event => {
+  function updateEntry(event) {
     if (event.target.name === "confirm_schedule") return;
-    if (event.target.name !== "memo") document.querySelector("#preview")?.remove();
+    if (event.target === memo) {
+      if (!date || event.isComposing || memo.value === lastMemo) return;
+      lastMemo = memo.value;
+      const amount = memoAmount(lastMemo);
+      if (amount === null || total.value === wonFormat.format(amount)) return;
+      total.value = String(amount);
+      formatAmount(total);
+    }
+    document.querySelector("#preview")?.remove();
     calculate();
-  });
+  }
+  entry.addEventListener("input", updateEntry);
+  memo.addEventListener("compositionend", updateEntry);
   entry.addEventListener("reset", () => {
     document.querySelector("#preview")?.remove();
     cost.open = purchase.open = false;

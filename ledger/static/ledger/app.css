@@ -8,14 +8,14 @@ body{margin:0;color:var(--ink);background:var(--bg);font:15px/1.55 "Pretendard",
 #entry>details[open] summary small,#entry>details summary small:empty{display:none}
 #entry fieldset{min-width:0;margin:0;padding:4px 14px 0;border:0}
 #debit:not(:empty){display:block;margin-bottom:16px}
-#purchase [name=preview]{min-height:44px}
+#entry [name=preview]{min-height:44px}
 #preview{margin:16px 0 22px;scroll-margin-top:80px}
 #preview h3{margin:16px 0 8px}
 #preview label{display:flex;gap:10px;align-items:center;padding-top:12px;border-top:1px solid var(--line)}
 #preview input{flex:none}
 #preview .line{flex-wrap:wrap}
-#net{align-self:end;padding-block:10px}
-#schedule output,#debit,#net{font-variant-numeric:tabular-nums}
+.net{align-self:end;padding-block:10px}
+#schedule output,#debit,.net{font-variant-numeric:tabular-nums}
 #schedule output{display:block}
 #balance{font-weight:600;margin-top:12px}
 #schedule .alert.error{margin:12px 0 0}

@@ -12,7 +12,7 @@
       {% if p.statement_id %}<a href="{% url 'bill' book.pk p.statement_id %}">{{ p.statement.month|iso_month }} 청구서</a>{% endif %}</span>
       <strong>{{ p.amount|magnitude|won }}</strong></div>
   {% endfor %}
-  {% for child in adjustments %}<p><a href="{% url 'detail' book.pk child.pk %}{{ origin }}">{% if child.component %}{{ child.component }}회 수수료{% else %}결제 할인{% endif %} {{ child.amount|won }}</a></p>{% endfor %}
+  {% for child in adjustments %}<p><a href="{% url 'detail' book.pk child.pk %}{{ origin }}">{{ child.adjustment_card }} · {% if child.component %}{{ child.component }}회 수수료{% else %}결제 할인{% endif %} {{ child.amount|won }}</a></p>{% endfor %}
   <p class="hint">작성 {{ entry.author }} · 최종 수정 {{ entry.editor }}</p>
   {% if editor %}
   <div class="actions">

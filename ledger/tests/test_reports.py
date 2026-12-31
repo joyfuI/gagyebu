@@ -29,6 +29,20 @@ class ReportsTests(LedgerTestCase):
         self.assertEqual(response.status_code, 200)
         return response.context
 
+    def test_split_card_discounts_and_remaining_installments(self):
+        other = self.credit_card("다른 신용")
+        terms = {key(self.card): dict(months=2, rate=None, discount=500),
+                 key(other): dict(months=3, rate=None, discount=100)}
+        entry = services.record(self.book, self.user, "expense", DAY, "여러 카드", [
+            [(key(self.food), 10000)], [(key(self.card), 4000), (key(other), 6000)]], card_terms=terms)
+        spending = self.report("spending")
+        self.assertEqual(spending["top"], [(entry, 9400)])
+        self.assertEqual(spending["payments"]["total"], 9400)
+        self.assertEqual(spending["groups"]["total"], 9400)
+        self.assertEqual({card: [row["charge"] for row in rounds]
+                          for _, card, rounds, _ in self.report("card")["installments"]},
+                         {self.card: [1500, 2000], other: [1900, 2000, 2000]})
+
     def test_empty_viewer_safe_methods_menu_and_book_access(self):
         other = Book.objects.create(name="다른 장부")
         for name in REPORTS:

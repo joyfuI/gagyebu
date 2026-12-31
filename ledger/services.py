@@ -9,7 +9,7 @@ from django.utils import timezone
 from django.utils.crypto import constant_time_compare
 
 from .billing import (
-    bill_for, billing_month, bills, installment_fee, issuer_bills, schedule, shift_month, statement_dates,
+    bill_for, billing_month, bills, check_installments, installment_fee, issuer_bills, schedule, shift_month, statement_dates,
 )
 from .models import (
     ASSETS, CATEGORIES, DEBTS, LIABILITIES, MAX_WON, Card, CardStatement, Posting, Transaction, kr,
@@ -247,7 +247,7 @@ class ScheduleChange(ValidationError):
         self.token = token
 
 
-def _check_schedule(entry, user, before, after, day, rate, sides, confirmation):
+def _check_schedule(entry, user, before, after, day, terms, sides, confirmation):
     reasons = []
     for card, old_rows in before.items():
         new_rows = after.get(card)
@@ -255,20 +255,21 @@ def _check_schedule(entry, user, before, after, day, rate, sides, confirmation):
             reasons.append(f"{card.name}의 청구 일정이 삭제됩니다.")
             continue
         if len(old_rows) != len(new_rows):
-            reasons.append("할부 개월 변경으로 회차별 금액을 다시 계산합니다. 남은 회차의 수동 청구월은 유지됩니다.")
+            reasons.append(f"{card.name} 할부 개월 변경으로 회차별 금액을 다시 계산합니다. 남은 회차의 수동 청구월은 유지됩니다.")
             continue
         if len(old_rows) == 1 or old_rows == new_rows:
             continue
-        original = schedule(card, entry.date, entry.amount, len(old_rows), entry.annual_rate,
-                            sum(r[2] for r in old_rows))
-        manual = {p.installment for p in entry.lines.all() if p.manual_fee}
+        lines = [p for p in entry.lines.all() if p.card_id == card.pk]
+        original = schedule(card, entry.date, sum(r[1] for r in old_rows), len(old_rows),
+                            lines[0].annual_rate, sum(r[2] for r in old_rows))
+        manual = {p.installment for p in lines if p.manual_fee}
         for index, label in enumerate(("원금", "할인액", "수수료"), 1):
             if any(old[index] != new[index] and (old[index] != auto[index] or (index == 3 and i in manual))
                    for i, (old, auto, new) in enumerate(zip(old_rows, original, new_rows), 1)):
-                reasons.append(f"회차별로 정정한 {label} 내역이 변경됩니다.")
+                reasons.append(f"{card.name} 회차별로 정정한 {label} 내역이 변경됩니다.")
     if reasons:
         # 확인한 장부·사용자·거래 버전 및 변경 내역에만 동의를 적용한다.
-        change = (entry.book_id, user.pk, entry.pk, entry.version, day, sides, str(rate or 0), before, after)
+        change = (entry.book_id, user.pk, entry.pk, entry.version, day, sides, terms, before, after)
         token = signing.Signer(salt="ledger.schedule").signature(repr(change))
         if not constant_time_compare(token, confirmation or ""):
             raise ScheduleChange(reasons, before, after, token)
@@ -276,7 +277,8 @@ def _check_schedule(entry, user, before, after, day, rate, sides, confirmation):
 
 def adjustments(entry):
     lines = Posting.objects.filter(account__book=entry.book_id).select_related("account")
-    return entry.adjustments.filter(book_id=entry.book_id).prefetch_related(Prefetch("lines", queryset=lines))
+    return entry.adjustments.filter(book_id=entry.book_id, adjustment_card__book_id=entry.book_id).prefetch_related(
+        Prefetch("lines", queryset=lines))
 
 
 def charge_rows(entry, card_id, *, children=None):
@@ -285,8 +287,10 @@ def charge_rows(entry, card_id, *, children=None):
     discounts, fees = {}, {}
     if charges and charges[0].installment:
         if children is None:
-            children = adjustments(entry)
+            children = adjustments(entry).filter(adjustment_card_id=card_id)
         for child in children:
+            if child.adjustment_card_id != card_id:
+                continue
             if child.component:
                 fees[child.component] = child.amount
             else:
@@ -299,7 +303,8 @@ def _fee(entry, card, line, amount, user, existing=None):
         if existing:
             existing.delete()
         return
-    fee = existing or Transaction(book=entry.book, purchase=entry, component=line.installment,
+    fee = existing or Transaction(book=entry.book, purchase=entry, adjustment_card=card,
+                                  component=line.installment,
                                   kind="expense", memo="할부 수수료")
     if existing:
         category = next((p.account for p in existing.lines.all() if p.account.kind == "expense"), None)
@@ -317,7 +322,7 @@ def _fee(entry, card, line, amount, user, existing=None):
 
 
 def _charges(entry, card, category, rows, user):
-    existing = {t.component: t for t in adjustments(entry)}
+    existing = {t.component: t for t in adjustments(entry).filter(adjustment_card=card)}
     discounts = []
     for p, (_, _, discount, fee) in zip(entry.lines.filter(card=card).select_related(
             "statement").order_by("installment"), rows, strict=True):
@@ -327,7 +332,7 @@ def _charges(entry, card, category, rows, user):
                                      amount=discount, installment=p.installment, manual_month=p.manual_month))
     if discounts:
         child = existing.pop(0, None) or Transaction(
-            book=entry.book, kind="expense", purchase=entry, component=0,
+            book=entry.book, kind="expense", purchase=entry, adjustment_card=card, component=0,
         )
         child.date = entry.date
         child.memo = entry.memo
@@ -337,11 +342,10 @@ def _charges(entry, card, category, rows, user):
         obsolete.delete()
 
 
-def entry_lines(book, kind, sides, options, extra, extra_category, months, rate, discount, *, unpriced=False):
-    if (type(extra) is not int or abs(extra) > MAX_WON or type(discount) is not int
-            or type(months) is not int or months < 1 or discount < 0):
-        raise ValidationError("추가 금액과 할부 조건을 확인하세요.")
-    if unpriced and (any(len(side) != 1 for side in sides) or extra or months != 1 or rate or discount):
+def entry_lines(book, kind, sides, options, extra, extra_category, terms, *, unpriced=False):
+    if type(extra) is not int or abs(extra) > MAX_WON:
+        raise ValidationError("추가 금액을 확인하세요.")
+    if unpriced and (any(len(side) != 1 for side in sides) or extra or terms):
         raise ValidationError("분할, 할부, 할인 또는 추가 금액이 있는 거래는 금액을 입력하세요.")
     lines, used = [], set()
     for side, sign, allowed in zip(sides, (1, -1), SIDES[kind]):
@@ -372,7 +376,7 @@ def entry_lines(book, kind, sides, options, extra, extra_category, months, rate,
         if len(lines) != 2 or lines[0].account.kind != "voucher":
             raise ValidationError("카드는 선불금 충전에만 사용할 수 있습니다.")
     if unpriced:
-        return lines, None
+        return lines
     if extra:
         category = options.get(extra_category)
         if (kind != "transfer" or len(lines) != 2 or not category or category.kind != "expense"
@@ -380,24 +384,36 @@ def entry_lines(book, kind, sides, options, extra, extra_category, months, rate,
             raise ValidationError("단일 이체의 지출 분류와 실제 출금액을 확인하세요.")
         lines[1].amount -= extra
         lines.append(Posting(account=category, amount=extra))
-    special = months > 1 or discount or rate
-    card = lines[1].card if kind == "expense" and len(lines) == 2 and lines[0].amount > 0 else None
-    if special and (not card or discount > lines[0].amount):
-        raise ValidationError("할인·할부는 양수 카드 결제 한 건에만 적용할 수 있습니다.")
-    credit = card if card and card.kind == "credit" else None
-    if special and not credit and (months != 1 or rate):
-        raise ValidationError("체크카드는 일시불 할인만 가능합니다.")
-    return lines, credit
+    payments = {p.key: p for p in lines if p.card_id}
+    for key, values in terms.items():
+        payment = payments.get(key)
+        if kind != "expense" or not payment or payment.amount >= 0:
+            raise ValidationError("할인·할부는 양수 카드 결제에만 적용할 수 있습니다.")
+        months, rate, discount = values["months"], values["rate"], values["discount"]
+        if type(months) is not int or type(discount) is not int:
+            raise ValidationError("할부 개월과 할인액을 확인하세요.")
+        if discount and len(sides[0]) != 1:
+            raise ValidationError("카드 할인은 지출 분류가 하나일 때만 적용할 수 있습니다.")
+        if discount > -payment.amount:
+            raise ValidationError(f"{payment.card.name} 할인액은 해당 카드 결제액을 초과할 수 없습니다.")
+        if payment.card.kind != "credit" and (months != 1 or rate):
+            raise ValidationError("체크카드는 일시불 할인만 가능합니다.")
+        try:
+            check_installments(-payment.amount, months, rate, discount)
+        except ValidationError as error:
+            raise ValidationError(f"{payment.card.name} · {error.messages[0]}") from error
+    return lines
 
 
 @transaction.atomic
 def record(book, user, kind, date, memo, sides, pk=None, version=None, *,
-           extra=0, extra_category=None, months=1, rate=None, discount=0, preview=False, confirmation=None):
+           extra=0, extra_category=None, months=1, rate=None, discount=0, card_terms=None,
+           preview=False, confirmation=None):
     if kind not in SIDES or len(sides) != 2 or not all(sides):
         raise ValidationError("거래 유형과 양쪽 계정을 확인하세요.")
     previous, affected = {}, set()
     linked = False
-    before = {}
+    before, old_rates = {}, {}
     if pk:
         entry = book.entries.prefetch_related("lines__card", "lines__account", "lines__statement").get(pk=pk)
         check_version(entry, version)
@@ -408,76 +424,95 @@ def record(book, user, kind, date, memo, sides, pk=None, version=None, *,
                 affected.add(p.card_id)
                 if p.manual_month:
                     previous.setdefault(p.card_id, {})[max(0, p.installment - 1)] = p.statement.month
-        linked = any(p.installment for p in entry.lines.all()) or entry.adjustments.filter(book=book).exists()
+        children = list(adjustments(entry))
+        linked = bool(children) or any(p.installment for p in entry.lines.all())
         if linked and (kind != "expense" or type(sides[0][0][1]) is not int or sides[0][0][1] < 0):
             raise ValidationError("할부·할인 결제는 환불일에 별도 음수 지출을 작성하세요.")
         for p in entry.lines.all():
             if p.statement_id and p.card not in before:
+                old_rates[p.card] = p.annual_rate
                 before[p.card] = [(line.statement.month, a, d, f)
-                                  for line, a, d, f in charge_rows(entry, p.card_id)]
+                                  for line, a, d, f in charge_rows(entry, p.card_id, children=children)]
     else:
         entry = Transaction(book=book)
     options = choices_for(book, entry if pk else None)
-    lines, credit = entry_lines(book, kind, sides, options, extra, extra_category, months, rate, discount)
-    special = months > 1 or discount or rate
-    card = lines[1].card if special else credit
-    if preview and not credit:
-        raise ValidationError("양수 신용카드 결제 한 건을 선택하세요.")
-    rows = []
-    after = {}
+    terms = card_terms or {}
+    if type(months) is not int or type(discount) is not int:
+        raise ValidationError("할부 개월과 할인액을 확인하세요.")
+    if months != 1 or discount or rate:
+        if terms or len(sides[1]) != 1:
+            raise ValidationError("결제수단별로 할인·할부 조건을 지정하세요.")
+        terms = {sides[1][0][0]: dict(months=months, rate=rate, discount=discount)}
+    lines = entry_lines(book, kind, sides, options, extra, extra_category, terms)
+    purchase = kind == "expense" and lines[0].amount > 0
+    after, charges = {}, {}
     manual_fees = set()
-    if credit:
-        targets = previous.get(card.pk, {})
+    rate_changed = False
+    for p in lines:
+        card = p.card
+        if not card:
+            continue
+        if not purchase:
+            if card.liability_id:
+                month = previous.get(card.pk, {}).get(0) or billing_month(card, date)
+                after[card] = [(month, -p.amount, 0, 0)]
+            continue
+        values = terms.get(p.key, {})
+        months, rate, discount = values.get("months", 1), values.get("rate"), values.get("discount", 0)
+        if card.kind == "debit":
+            if discount:
+                p.installment = 1
+                charges[card] = [(None, -p.amount, discount, 0)]
+            continue
         prior = before.get(card, ())
-        keep_fees = date == entry.date and (rate or 0) == (entry.annual_rate or 0)
-        if keep_fees and len(prior) == months and sum(r[1] for r in prior) == lines[0].amount:
-            manual_fees = {p.installment for p in entry.lines.all() if p.manual_fee}
-        rows = schedule(card, date, lines[0].amount, months, rate, discount, targets=targets,
+        same_rate = (rate or 0) == (old_rates.get(card) or 0)
+        rate_changed = rate_changed or not same_rate
+        keep_fees = date == entry.date and same_rate
+        if keep_fees and len(prior) == months and sum(r[1] for r in prior) == -p.amount:
+            manual_fees.update((card.pk, line.installment) for line in entry.lines.all()
+                               if line.card_id == card.pk and line.manual_fee)
+        rows = schedule(card, date, -p.amount, months, rate, discount, targets=previous.get(card.pk),
                         previous=prior, keep_fees=keep_fees)
         after[card] = rows
+        if months > 1 or discount:
+            charges[card] = rows
         if any(m.day != 1 or (card.started and m < card.started.replace(day=1)) for m, *_ in rows):
             raise ValidationError("카드 시작월 이후의 청구월을 입력하세요.")
         if card.statements.filter(month__in={r[0] for r in rows}, settled_due__isnull=False).exists():
             raise ValidationError("이미 완납한 청구월입니다. 먼저 카드 대금 납부를 취소하세요.")
-    elif special:
-        lines[1].installment = 1
-        rows = [(None, lines[0].amount, discount, 0)]
-    else:
-        for p in lines:
-            if p.card_id and p.card.liability_id:
-                month = previous.get(p.card_id, {}).get(0) or billing_month(p.card, date)
-                after[p.card] = [(month, -p.amount, 0, 0)]
 
-    if linked and before and (before != after or entry.date != date
-                              or (entry.annual_rate or 0) != (rate or 0)):
+    if preview and not (purchase and after):
+        raise ValidationError("양수 신용카드 결제를 선택하세요.")
+    if linked and before and (before != after or entry.date != date or rate_changed):
         if entry.lines.filter(statement__lines__transaction__kind__in=("payment", "payout")).exists():
             raise ValidationError("일부 납부 내역을 먼저 취소하세요.")
     if before:
-        _check_schedule(entry, user, before, after, date, rate, sides, None if preview else confirmation)
+        _check_schedule(entry, user, before, after, date, terms, sides, None if preview else confirmation)
     if preview:
-        return rows
+        return after
 
     entry.kind, entry.date, entry.memo = kind, date, memo
-    entry.annual_rate = rate if months > 1 else None
-    if credit:
-        lines.pop()
-        for i, (target, principal, _, _) in enumerate(rows):
-            lines.append(Posting(card=card, account=card.liability, amount=-principal,
-                                 installment=i + 1 if special else 0, manual_month=i in targets,
-                                 manual_fee=i + 1 in manual_fees,
-                                 statement=statement_for(card, date, target)))
+    postings = []
     for p in lines:
-        if p.card_id and p.card.liability_id and not p.statement_id:
-            p.statement = statement_for(p.card, date, after[p.card][0][0])
-            p.manual_month = 0 in previous.get(p.card_id, {})
-        if p.statement_id:
-            affected.add(p.card_id)
-    _save_lines(entry, lines, user, defer=True)
+        card = p.card
+        if card not in after:
+            postings.append(p)
+            continue
+        affected.add(card.pk)
+        rows = after[card]
+        for i, (target, principal, _, _) in enumerate(rows):
+            postings.append(Posting(card=card, account=card.liability, amount=-principal,
+                                    installment=i + 1 if card in charges else 0,
+                                    annual_rate=terms[p.key]["rate"] if len(rows) > 1 else None,
+                                    manual_month=i in previous.get(card.pk, {}),
+                                    manual_fee=(card.pk, i + 1) in manual_fees,
+                                    statement=statement_for(card, date, target)))
+    _save_lines(entry, postings, user, defer=True)
     entry._prefetched_objects_cache = {}
-    if special:
+    if linked:
+        entry.adjustments.filter(book=book).exclude(adjustment_card__in=list(charges)).delete()
+    for card, rows in charges.items():
         _charges(entry, card, lines[0].account, rows, user)
-    elif linked:
-        entry.adjustments.filter(book=book).delete()
     if affected:
         reconcile(affected)
     return entry
@@ -499,12 +534,12 @@ def edit_settled(book, user, pk, version, memo, categories):
     changed = [p for p in expenses.values() if categories[p.pk] != p.key]
     if changed:
         options = choices_for(book)
-        discount = entry.adjustments.filter(book=book, component=0).first()
+        discounts = entry.adjustments.filter(book=book, component=0)
         for line in changed:
             target = options.get(categories[line.pk])
             if not target or target.kind != "expense":
                 raise ValidationError("이 장부에서 사용 중인 지출 분류를 선택하세요.")
-            if discount:
+            for discount in discounts:
                 if len(expenses) != 1 or discount.lines.filter(account=line.account).update(account=target) != 1:
                     raise ValidationError("원결제와 연결된 할인 분류를 확인하세요.")
             line.account = target
@@ -597,7 +632,7 @@ def revise(book, user, pk, card_id, version, rows, *, restore=()):
     if (card.book_id != book.pk or sum(r[1] for r in rows) != sum(abs(r[1]) for r in old)
             or sum(r[2] for r in rows) != sum(r[2] for r in old)):
         raise ValidationError("회차별 원금과 할인 합계를 맞춰 주세요.")
-    children = entry.adjustments.filter(book=book)
+    children = entry.adjustments.filter(book=book, adjustment_card=card)
     discount_entry = children.filter(component=0).first()
     start = billing_month(card, entry.date)
     for index, ((line, principal, discount, fee), (target, amount, reduction, cost)) in enumerate(zip(old, rows)):
@@ -668,14 +703,14 @@ def reschedule(card, user):
         # 완납 회차의 실제 예정일과 원금도 다음 회차의 이용 일수와 남은 원금에 반영한다.
         principal = list(entry.lines.filter(card=card, account=card.liability, statement__card=card)
                          .order_by("installment").select_related("statement"))
-        fees = {t.component: t for t in adjustments(entry) if t.component}
+        fees = {t.component: t for t in adjustments(entry).filter(adjustment_card=card) if t.component}
         remaining = -sum(p.amount for p in principal)
         since = entry.date
         for line in principal:
             due = line.statement.due
             if not line.statement.settled_due:
                 existing = fees.get(line.installment)
-                amount = installment_fee(remaining, entry.annual_rate, since, due)
+                amount = installment_fee(remaining, line.annual_rate, since, due)
                 if line.manual_fee:
                     amount = existing.amount if existing else 0
                 _fee(entry, card, line, amount, user, existing)

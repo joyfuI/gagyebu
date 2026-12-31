@@ -78,7 +78,7 @@ def search(access, **filters):
 
 def postings(entry):
     return [dict(**fields(p, "id", "key", "label", "account_id", "card_id", "installment", "statement_id",
-                          "manual_month", "manual_fee"), amount=str(p.amount),
+                          "manual_month", "manual_fee", "annual_rate"), amount=str(p.amount),
                  month=p.statement.month if p.statement_id else None) for p in entry.lines.all()]
 
 
@@ -87,10 +87,20 @@ def transaction_detail(access, transaction_id):
     entry = views.entries(book).get(pk=transaction_id)
     editable = access.writable and entry.is_user_entry
     children = views.entries(book).filter(purchase=entry).order_by("component")
-    return dict(**summary(entry), postings=postings(entry), annual_rate=entry.annual_rate,
+    payments = []
+    if entry.kind == "expense" and entry.is_user_entry:
+        initial, rows, _ = views.entry_initial(entry)
+        for key, amount in rows[1]:
+            terms = initial["card_terms"].get(key, {})
+            payment = dict(key=key, amount=str(amount), **terms)
+            if payment.get("rate") is not None:
+                payment["rate"] = str(payment["rate"])
+            payments.append(payment)
+    return dict(**summary(entry), postings=postings(entry), payments=payments,
+                annual_rate=payments[0].get("rate") if len(payments) == 1 else None,
                 update=("full" if entry.editable else "memo_and_expense_categories") if editable else None,
                 deletable=access.writable and entry.editable,
-                adjustments=[dict(**summary(t), postings=postings(t)) for t in children])
+                adjustments=[dict(**summary(t), card_id=t.adjustment_card_id, postings=postings(t)) for t in children])
 
 
 def assets(access, day, show_hidden):

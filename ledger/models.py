@@ -242,7 +242,7 @@ class Transaction(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
     version = models.PositiveIntegerField(default=1)
-    annual_rate = models.DecimalField(max_digits=7, decimal_places=4, null=True)
+    adjustment_card = models.ForeignKey(Card, models.PROTECT, null=True, related_name="+")
     purchase = models.ForeignKey("self", models.CASCADE, null=True, related_name="adjustments")
     # 원거래에 딸린 할인은 0, 수수료는 해당 회차 번호다.
     component = models.PositiveSmallIntegerField(null=True)
@@ -259,7 +259,8 @@ class Transaction(models.Model):
     class Meta:
         ordering = ["-date", "-id"]
         indexes = [models.Index(fields=["book", "date"])]
-        constraints = [models.UniqueConstraint(fields=["purchase", "component"], name="purchase_component")]
+        constraints = [models.UniqueConstraint(fields=["purchase", "adjustment_card", "component"],
+                                               name="purchase_card_component")]
 
     @property
     def amount(self):
@@ -306,6 +307,7 @@ class Posting(models.Model):
     installment = models.PositiveSmallIntegerField(default=0)
     manual_month = models.BooleanField(default=False)
     manual_fee = models.BooleanField(default=False)
+    annual_rate = models.DecimalField(max_digits=7, decimal_places=4, null=True)
 
     class Meta:
         constraints = [models.CheckConstraint(condition=~models.Q(amount=0), name="nonzero_amount")]
@@ -333,9 +335,6 @@ class TransactionTemplate(models.Model):
     memo = models.TextField(blank=True)
     extra = models.BigIntegerField(null=True)
     extra_category = models.ForeignKey(Account, models.SET_NULL, null=True, related_name="+")
-    discount = models.BigIntegerField(null=True)
-    months = models.PositiveSmallIntegerField(null=True)
-    rate = models.DecimalField(max_digits=7, decimal_places=4, null=True)
     repeat = models.CharField(max_length=7, blank=True, choices=REPEATS)
     weekday = models.PositiveSmallIntegerField(null=True)
     month = models.PositiveSmallIntegerField(null=True)
@@ -364,6 +363,9 @@ class TemplateLine(models.Model):
     account = models.ForeignKey(Account, models.SET_NULL, null=True, related_name="+")
     card = models.ForeignKey(Card, models.SET_NULL, null=True, related_name="+")
     amount = models.PositiveBigIntegerField(null=True)
+    discount = models.BigIntegerField(null=True)
+    months = models.PositiveSmallIntegerField(null=True)
+    rate = models.DecimalField(max_digits=7, decimal_places=4, null=True)
 
     class Meta:
         ordering = ["id"]

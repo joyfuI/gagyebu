@@ -29,16 +29,35 @@ class Part(BaseModel):
 Side = Annotated[list[Part], Field(min_length=1)]
 
 
+Rate = Annotated[str, Field(pattern=r"^[0-9]{1,3}(\.[0-9]{1,4})?$")]
+
+
+class Payment(Part):
+    months: StrictInt | None = None
+    rate: Rate | None = None
+    discount: Won | None = None
+
+    @model_validator(mode="after")
+    def card_values(self):
+        for name in self.model_fields_set.intersection(EntryForm.card_fields):
+            if not self.key.startswith("c") or getattr(self, name) is None:
+                raise ValueError("카드 결제수단에 할인·할부 값을 지정하세요.")
+        return self
+
+
+Payments = Annotated[list[Payment], Field(min_length=1)]
+
+
 class Changes(BaseModel):
     model_config = ConfigDict(extra="forbid")
     kind: Kind | None = None
     date: Day | None = None
     amount: Won | None = None
     left: Side | None = None
-    right: Side | None = None
+    right: Payments | None = None
     memo: str | None = None
     months: StrictInt | None = None
-    rate: Annotated[str, Field(pattern=r"^[0-9]{1,3}(\.[0-9]{1,4})?$")] | None = None
+    rate: Rate | None = None
     discount: Won | None = None
     extra: Won | None = None
     extra_category: Key | None = None
@@ -56,7 +75,7 @@ class Entry(Changes):
     date: Day
     amount: Won
     left: Side
-    right: Side
+    right: Payments
 
 
 def fingerprint(data):
@@ -114,8 +133,10 @@ def entry_form(book, original, changes):
         raise ValidationError("settled_categories는 완납 거래에서만 사용하세요.")
     initial, rows, _ = views.entry_initial(original) if original else ({}, [[], []], False)
     data = QueryDict(mutable=True)
+    terms = initial.pop("card_terms", {})
+    legacy = {name: changes[name] for name in EntryForm.card_fields if name in changes}
     for field, value in (initial | changes).items():
-        if field not in ("left", "right") and value is not None:
+        if field not in ("left", "right") and field not in legacy and value is not None:
             data[field] = str(value)
     if not changes.get("extra", initial.get("extra")):
         if "extra_category" in changes:
@@ -134,6 +155,18 @@ def entry_form(book, original, changes):
                 raise ValidationError(f"{name} 분할 금액을 모두 입력하세요.")
             data.appendlist(name, key)
             data.appendlist(name + "_amount", str(value))
+    right = changes.get("right") or [{"key": key} for key in data.getlist("right")]
+    if legacy and (len(right) != 1 or any(name in right[0] for name in EntryForm.card_fields)):
+        raise ValidationError("할인·할부 조건은 right의 카드별로 지정하세요.")
+    for part in right:
+        key = part["key"]
+        updates = legacy or {name: part[name] for name in EntryForm.card_fields if name in part}
+        values = terms.get(key, {}) | updates
+        if updates.get("months") == 1 and "rate" not in updates:
+            values.pop("rate", None)
+        for name, value in values.items():
+            if value is not None:
+                data[f"{name}_{key}"] = str(value)
     form = EntryForm(data, initial=initial)
     options = services.choices_for(book, original)
     views.entry_fields(form, options)

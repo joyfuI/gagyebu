@@ -27,7 +27,7 @@ if (entry?.elements.kind) {
     entry.action = url.pathname + url.search;
     history.replaceState(history.state, "", url);
   }
-  const {choices, rows, types, groups, labels, retained} = JSON.parse(document.querySelector("#options").textContent);
+  const {choices, rows, types, groups, labels, retained, card_terms} = JSON.parse(document.querySelector("#options").textContent);
   const sides = [...entry.querySelectorAll("[data-side]")];
   const total = entry.elements.amount;
   const memo = entry.elements.memo;
@@ -39,12 +39,13 @@ if (entry?.elements.kind) {
   const costFields = cost.querySelector("fieldset");
   const costSummary = cost.querySelector("summary small");
   const extraCategory = entry.elements.extra_category;
-  const purchase = document.querySelector("#purchase");
-  const cardFields = purchase.querySelector("fieldset");
-  const cardSummary = purchase.querySelector("summary small");
-  for (const section of [cost, purchase]) {
-    section.addEventListener("invalid", () => { section.open = true; }, true);
-  }
+  const cardOptions = document.querySelector("#card-options");
+  const panels = new Map();
+  const discountHint = document.querySelector("#discount-hint");
+  entry.addEventListener("invalid", event => {
+    const section = event.target.closest("details");
+    if (section) section.open = true;
+  }, true);
   total.setAttribute("aria-describedby", [total.getAttribute("aria-describedby"), refundHint.id].filter(Boolean).join(" "));
   const kind = () => entry.elements.kind.value || "expense";
   const date = entry.elements.date;
@@ -66,7 +67,67 @@ if (entry?.elements.kind) {
     showRepeat();
   }
 
-  function calculate() {
+  function addCard(card, values) {
+    const panel = cardOptions.content.firstElementChild.cloneNode(true);
+    panel.id += "-" + card.key;
+    const summary = panel.querySelector("summary");
+    summary.id = panel.id + "-label";
+    panel.querySelector("fieldset").setAttribute("aria-labelledby", summary.id);
+    for (const input of panel.querySelectorAll("input")) {
+      input.value = values?.[input.name] ?? "";
+      input.name += "_" + card.key;
+      input.id = "id_" + input.name;
+      if (input.hasAttribute("data-won")) formatAmount(input);
+    }
+    if (values?.months > 1 || amountOf(panel.querySelector("[data-won]")) || values?.rate > 0) panel.open = true;
+    panels.set(card.key, panel);
+    return panel;
+  }
+
+  function updateCards(priced, values) {
+    const allowDiscount = sides[0].querySelectorAll(".part").length === 1;
+    const selected = new Set();
+    let pricedOnly = false;
+    let previous = discountHint;
+    discountHint.hidden = true;
+    for (const part of sides[1].querySelectorAll(".part")) {
+      const key = part.querySelector("select").value;
+      const card = choices.find(c => c.key === key && c.group === "card");
+      if (!card || kind() !== "expense" || selected.has(key)) continue;
+      selected.add(key);
+      const panel = panels.get(key) || addCard(card, values?.[key]);
+      if (previous.nextElementSibling !== panel) previous.after(panel);
+      previous = panel;
+      const [discount, months, rate] = panel.querySelectorAll("input");
+      const credit = panel.querySelector(".credit-fields");
+      const amount = part.querySelector("input");
+      panel.hidden = panel.querySelector("fieldset").disabled = !priced || (!card.credit && !allowDiscount);
+      if (priced && !allowDiscount) discountHint.hidden = false;
+      discount.closest(".grid").hidden = discount.disabled = !allowDiscount;
+      credit.hidden = months.disabled = !card.credit;
+      credit.querySelector("small span").hidden = !allowDiscount;
+      const installment = card.credit && Number(months.value) >= 2;
+      rate.disabled = !installment;
+      const reduction = allowDiscount ? amountOf(discount) : 0;
+      panel.querySelector(".net").textContent = amount.value ? "할인 후 " + won(amountOf(amount) - reduction) : "";
+      const label = !card.credit ? "카드 할인" : allowDiscount ? "카드 할인·할부" : "할부";
+      panel.querySelector("summary span").textContent = card.name + " · " + label;
+      const terms = [];
+      if (reduction > 0) terms.push(won(reduction) + " 할인");
+      if (installment) terms.push(months.value + "개월" + (Number(rate.value) ? " · 연\u00a0" + Number(rate.value) + "%" : " 무이자"));
+      panel.querySelector("summary small").textContent = terms.join(" · ");
+      if (!panel.hidden && terms.length) pricedOnly = true;
+    }
+    for (const [key, panel] of panels) {
+      if (!selected.has(key)) {
+        panel.remove();
+        panels.delete(key);
+      }
+    }
+    return pricedOnly;
+  }
+
+  function calculate(values) {
     const amount = amountOf(total);
     const expense = kind() === "expense";
     if (total.value && amount === 0) total.setCustomValidity("0원은 기록할 수 없습니다.");
@@ -92,23 +153,6 @@ if (entry?.elements.kind) {
       if (debit) costTerms.push((right?.credit ? "청구 " : "출금 ") + debit);
     }
     costSummary.textContent = costTerms.join(" · ");
-    const priced = amount > 0 || (repeat && !total.value);
-    purchase.hidden = cardFields.disabled = !expense || !single || !priced || right?.group !== "card";
-    const discount = amountOf(entry.elements.discount);
-    const months = Number(entry.elements.months.value);
-    const rate = Number(entry.elements.rate.value);
-    const installment = right?.credit && months >= 2;
-    document.querySelector("#net").textContent = total.value ? "할인 후 " + won(amount - discount) : "";
-    purchase.querySelector("summary span").hidden = !right?.credit;
-    document.querySelector("#credit").hidden = entry.elements.months.disabled = !right?.credit;
-    entry.elements.rate.disabled = !installment;
-    const terms = [];
-    if (discount > 0) terms.push(won(discount) + " 할인");
-    if (installment) terms.push(months + "개월" + (rate ? " · 연\u00a0" + rate + "%" : " 무이자"));
-    cardSummary.textContent = purchase.hidden ? "" : terms.join(" · ");
-    if (repeat) {
-      total.required = !single || hasExtra || (!purchase.hidden && (!!discount || installment));
-    }
     const sums = sides.map(side => {
       const split = side.querySelectorAll(".part").length > 1;
       let sum = 0;
@@ -124,6 +168,8 @@ if (entry?.elements.kind) {
       for (const remove of side.querySelectorAll(".remove")) remove.hidden = !split;
       return sum;
     });
+    const pricedOnly = updateCards(amount > 0 || Boolean(repeat && !total.value), values);
+    if (repeat) total.required = !single || hasExtra || pricedOnly;
     output.hidden = !entry.querySelector(".part input:not([hidden])");
     refundHint.hidden = !expense;
     const hint = amount < 0
@@ -205,7 +251,11 @@ if (entry?.elements.kind) {
     return select;
   }
 
-  function draw(values) {
+  function draw(values, terms) {
+    if (terms) {
+      for (const panel of panels.values()) panel.remove();
+      panels.clear();
+    }
     lastMemo = memo.value;
     total.inputMode = kind() === "transfer" ? "numeric" : "text";
     formatAmount(total);
@@ -238,7 +288,7 @@ if (entry?.elements.kind) {
     accountHint.querySelector("span").textContent = transfer
       ? "이체하려면 서로 다른 계정이 두 개 필요합니다."
       : "이 거래에 사용할 수 있는 계정이 없습니다. 현금이나 입출금통장을 추가하세요.";
-    calculate();
+    calculate(terms);
   }
   for (const tab of entry.querySelectorAll("[name=kind]")) {
     tab.addEventListener("change", () => draw());
@@ -295,11 +345,10 @@ if (entry?.elements.kind) {
   memo.addEventListener("compositionend", updateEntry);
   entry.addEventListener("reset", () => {
     document.querySelector("#preview")?.remove();
-    cost.open = purchase.open = false;
+    cost.open = false;
     requestAnimationFrame(() => {
       formatAmount(entry.elements.extra);
-      formatAmount(entry.elements.discount);
-      draw(rows);
+      draw(rows, card_terms);
       updateSelectLabel(extraCategory);
       if (date) refreshDayEntries();
     });
@@ -326,15 +375,14 @@ if (entry?.elements.kind) {
       if (dirty && !window.confirm("거래일을 유지하고 작성 중인 내용을 템플릿으로 바꿀까요?")) return;
       closePicker();
       entry.querySelectorAll("#preview, .errorlist").forEach(node => node.remove());
-      for (const name of ["amount", "extra", "discount", "months", "rate", "memo"]) {
+      for (const name of ["amount", "extra", "memo"]) {
         fields[name].value = item[name] ?? "";
         if (fields[name].hasAttribute("data-won")) formatAmount(fields[name]);
       }
       extraCategory.value = item.extra_category ?? "";
       updateSelectLabel(extraCategory);
-      draw(item.rows);
+      draw(item.rows, item.card_terms);
       cost.open = Boolean(costSummary.textContent);
-      purchase.open = Boolean(cardSummary.textContent);
       warning.textContent = item.warning;
       warning.hidden = !item.warning;
       dirty = true;
@@ -428,7 +476,6 @@ if (entry?.elements.kind) {
       warning.hidden = true;
     });
   }
-  draw(rows);
+  draw(rows, card_terms);
   if (costSummary.textContent) cost.open = true;
-  if (cardSummary.textContent) purchase.open = true;
 }

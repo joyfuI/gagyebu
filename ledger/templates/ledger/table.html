@@ -7,8 +7,8 @@
     <tr id="transaction-{{ entry.pk }}">
       <td class="when">{{ entry.date|iso_date }}</td>
       <td class="note">{{ entry.memo|linebreaksbr }}</td>
-      {% for side in entry.sides %}<td class="side">{% for p in side %}{% ifchanged p.key %}
-        {% if p.card %}<span data-issuer="{{ p.card.issuer }}" title="{{ p.card.issuer }}">{{ p.label }}</span>{% else %}{{ p.label }}{% endif %}{% if not p.installment and not forloop.last %}, {% endif %}{% endifchanged %}
+      {% for side in entry.sides %}<td class="side">{% for p in side %}{% ifchanged p.key %}{% if not forloop.first %}, {% endif %}
+        {% if p.card %}<span data-issuer="{{ p.card.issuer }}" title="{{ p.card.issuer }}">{{ p.label }}</span>{% else %}{{ p.label }}{% endif %}{% endifchanged %}
       {% endfor %}</td>{% endfor %}
       <td class="numeric {{ entry.kind }}"><small>{{ entry.get_kind_display }}</small>{{ entry.amount|won }}{% if entry.extra %}<small>추가 {{ entry.extra.amount|won }}</small>{% endif %}</td>
       <td class="record-links">

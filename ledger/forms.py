@@ -8,7 +8,6 @@ from django.db import transaction
 from django.db.models import Exists, OuterRef, Q, Sum
 from django.utils import timezone
 
-from .billing import check_installments
 from .defaults import CARD_ISSUERS
 from .models import (
     ACCOUNT_KINDS, ASSETS, CATEGORIES, DEBTS, HOLIDAYS, KINDS, MAX_WON, REPEATS, WEEKDAYS, Account, Card, TemplateLine,
@@ -128,6 +127,7 @@ class SettledEntryForm(MemoForm):
 
 
 class EntryForm(MemoForm):
+    card_fields = ("months", "rate", "discount")
     kind = forms.ChoiceField(label="거래 유형", choices=[(k, KINDS[k]) for k in SIDES],
                              widget=forms.RadioSelect, initial="expense")
     date = Day(label="거래일", initial=timezone.localdate)
@@ -145,6 +145,46 @@ class EntryForm(MemoForm):
         if "date" in self.fields:
             self.fields["date"].set_limits(date_limits(), self.initial.get("date"))
 
+    def card_values(self):
+        if not self.is_bound:
+            return self.initial.get("card_terms", {})
+        values = {}
+        for field in self.data:
+            name, sep, key = field.partition("_")
+            if sep and name in self.card_fields:
+                values.setdefault(key, {})[name] = self.data[field]
+        right = self.data.getlist("right")
+        if len(right) == 1 and not values:
+            values[right[0]] = {name: self.data.get(name) for name in self.card_fields}
+        return values
+
+    def clean_card_terms(self):
+        right = self.data.getlist("right")
+        values = self.card_values()
+        if any(len(self.data.getlist(name)) > 1 for name in self.card_fields):
+            raise ValidationError("할인·할부 조건이 중복되었습니다.")
+        if any(self.data.get(name) for name in self.card_fields):
+            if len(right) != 1 or any(f"{name}_{right[0]}" in self.data for name in self.card_fields):
+                raise ValidationError("결제수단별로 할인·할부 조건을 지정하세요.")
+        terms = {}
+        for key, raw in values.items():
+            if key not in right or any(len(self.data.getlist(f"{name}_{key}")) > 1 for name in raw):
+                raise ValidationError("카드 조건과 결제수단을 확인하세요.")
+            if not any(raw.values()):
+                continue
+            if not key.startswith("c"):
+                raise ValidationError("카드 결제에만 할인·할부 조건을 지정하세요.")
+            try:
+                data = {name: self.fields[name].clean(raw.get(name)) for name in self.card_fields}
+            except ValidationError as error:
+                self.card_error = True
+                card = getattr(self, "card_names", {}).get(key, "카드")
+                raise ValidationError(f"{card} · {error.messages[0]}") from error
+            months, rate, discount = data["months"] or 1, data["rate"], data["discount"] or 0
+            if months > 1 or rate or discount:
+                terms[key] = dict(months=months, rate=rate, discount=discount)
+        return terms
+
     def rows(self):
         return [list(zip(self.data.getlist(side), self.data.getlist(side + "_amount")))
                 for side in ("left", "right")]
@@ -154,13 +194,14 @@ class EntryForm(MemoForm):
         return record(
             book, user, data["kind"], data["date"], data["memo"], data["sides"], pk, version,
             extra=data["extra"] or 0, extra_category=data["extra_category"],
-            months=data["months"] or 1, rate=data["rate"], discount=data["discount"] or 0, **kwargs,
+            card_terms=data["card_terms"], **kwargs,
         )
 
     def clean(self):
         cleaned = super().clean()
         if self.errors:
             return cleaned
+        cleaned["card_terms"] = self.clean_card_terms()
         if cleaned["amount"] is None:
             keys = [self.data.getlist(side) for side in ("left", "right")]
             if any(len(side) != 1 for side in keys) or any(
@@ -218,14 +259,10 @@ class TemplateForm(EntryForm):
 
     def persist(self, item, options):
         data = self.cleaned_data
-        months, discount = data["months"] or 1, data["discount"] or 0
-        _, credit = entry_lines(item.book, data["kind"], data["sides"], options, data["extra"] or 0,
-                                data["extra_category"], months, data["rate"], discount,
-                                unpriced=data["amount"] is None)
-        if credit:
-            check_installments(data["amount"], months, data["rate"], discount)
+        entry_lines(item.book, data["kind"], data["sides"], options, data["extra"] or 0,
+                    data["extra_category"], data["card_terms"], unpriced=data["amount"] is None)
         for name in self.fields:
-            if name != "extra_category":
+            if name != "extra_category" and name not in self.card_fields:
                 setattr(item, name, data[name])
         item.extra_category = options.get(data["extra_category"]) if item.extra else None
         item.save()
@@ -234,7 +271,8 @@ class TemplateForm(EntryForm):
         for index, side in enumerate(data["sides"]):
             for key, value in side:
                 target = options[key]
-                line = TemplateLine(template=item, side=index, amount=abs(value) if len(side) > 1 else None)
+                line = TemplateLine(template=item, side=index, amount=abs(value) if len(side) > 1 else None,
+                                    **data["card_terms"].get(key, {}))
                 if isinstance(target, Card):
                     line.card = target
                 else:

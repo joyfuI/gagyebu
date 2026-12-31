@@ -79,21 +79,24 @@
       <output id="debit"></output>
     </fieldset>
   </details>
-  <details id="purchase" hidden{% if preview or change or form.discount.errors or form.months.errors or form.rate.errors %} open{% endif %}>
-    <summary id="purchase-label">카드 할인<span>·할부</span> <small></small></summary>
-    <fieldset aria-labelledby="purchase-label" disabled>
+  <small class="helptext" id="discount-hint" hidden>지출 분류가 여러 개여서 카드 할인이 적용되지 않습니다.</small>
+  <template id="card-options">
+  <details id="purchase" hidden{% if preview or change or form.card_error or form.discount.errors or form.months.errors or form.rate.errors %} open{% endif %}>
+    <summary><span></span> <small></small></summary>
+    <fieldset disabled>
       <div class="grid">
         {% include "ledger/field.html" with field=form.discount %}
-        <output id="net"></output>
+        <output class="net"></output>
       </div>
-      <div class="grid" id="credit">
+      <div class="grid credit-fields">
         {% include "ledger/field.html" with field=form.months %}
         {% include "ledger/field.html" with field=form.rate %}
         {% if not template_item %}<button type="submit" class="plain" name="preview" value="1">청구액 미리보기</button>{% endif %}
-        <small>새 할인은 첫 회에 적용합니다. 청구월과 회차별 금액은 카드 대금에서 변경할 수 있습니다.</small>
+        <small><span>새 할인은 첫 회에 적용합니다. </span>청구월과 회차별 금액은 카드 대금에서 변경할 수 있습니다.</small>
       </div>
     </fieldset>
   </details>
+  </template>
   {% if preview or change %}
   <section id="preview" tabindex="-1" autofocus aria-labelledby="preview-heading">
     {% if change %}

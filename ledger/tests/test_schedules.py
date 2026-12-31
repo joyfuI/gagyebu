@@ -24,6 +24,88 @@ class SchedulesTests(LedgerTestCase):
                 self.assertContains(response, '<details id="purchase" hidden open>')
         self.assertFalse(self.book.entries.exists())
 
+    def test_each_payment_has_its_own_schedule_discounts_and_fees(self):
+        other = self.credit_card("두 번째", due=20)
+        debit = self.book.cards.create(name="체크", kind="debit", bank=self.bank)
+        first, second, third = (f"c{c.pk}" for c in (self.card, other, debit))
+        data = dict(kind="expense", date=DAY, left=f"a{self.food.pk}", amount=450000, left_amount=450000,
+                    right=[first, f"a{self.cash.pk}", second, third], right_amount=[300000, 10000, 120000, 20000])
+        data.update({f"months_{first}": 2, f"rate_{first}": "12", f"discount_{first}": "1,000",
+                     f"months_{second}": 3, f"rate_{second}": "9.5", f"discount_{second}": 300,
+                     f"discount_{third}": 500})
+        url = self.url("write")
+        preview = self.client.post(url, dict(data, preview=1)).context["preview_groups"]
+        self.assertEqual([(c, len(rows)) for c, rows in preview], [(self.card, 2), (other, 3)])
+        self.assertFalse(self.book.entries.exists())
+        self.assertFalse(self.card.statements.exists())
+        self.assertEqual(self.client.post(url, data).status_code, 302)
+        entry = self.book.entries.get(purchase=None)
+
+        def rows(card):
+            return [(p.statement.month, a, d, f) for p, a, d, f in services.charge_rows(entry, card.pk)]
+
+        for card, expected in preview:
+            self.assertEqual(rows(card), [row[:4] for row in expected])
+        self.assertEqual([r[1:3] for r in rows(self.card)], [(150000, 1000), (150000, 0)])
+        self.assertEqual([r[1:3] for r in rows(other)], [(40000, 300), (40000, 0), (40000, 0)])
+        self.assertEqual(entry.adjustments.filter(component=1).count(), 2)
+        self.assertEqual(entry.adjustments.get(adjustment_card=debit).amount, -500)
+        for action in ("edit", "copy"):
+            payload = self.client.get(self.url(action, entry.pk)).context["payload"]
+            self.assertEqual(payload["rows"][1], list(zip(data["right"], data["right_amount"])))
+            self.assertEqual(payload["card_terms"][second]["rate"], 9.5)
+
+        preserved = rows(other)
+        revised = [(rows(self.card)[0][0], 160000, 200, 12), (rows(self.card)[1][0], 140000, 800, 0)]
+        services.revise(self.book, self.user, entry.pk, self.card.pk, entry.version, revised)
+        self.assertEqual(rows(other), preserved)
+        entry.refresh_from_db()
+        edit = self.url("edit", entry.pk)
+        self.assertEqual(self.client.post(edit, dict(data, version=entry.version, memo="수정")).status_code, 302)
+        self.assertEqual(rows(self.card), revised)
+        self.assertEqual(rows(other), preserved)
+        self.assertEqual(entry.adjustments.filter(component=0, memo="수정").count(), 3)
+        other.due_day = 22
+        other.save()
+        services.reschedule(other, self.user)
+        self.assertEqual(rows(self.card), revised)
+        self.assertNotEqual(rows(other), preserved)
+        bill = next(services.bills([self.card]))
+        services.pay(self.book, self.user, bill.pk, self.bank, bill.outstanding, bill.due)
+        entry.refresh_from_db()
+        self.assertContains(self.client.get(edit), "카드 할인 1,800원")
+        cafe = self.book.accounts.get(name="카페")
+        services.edit_settled(self.book, self.user, entry.pk, entry.version, "완납", {
+            entry.lines.get(account=self.food).pk: f"a{cafe.pk}"})
+        self.assertEqual(entry.adjustments.filter(component=0, memo="완납", lines__account=cafe).count(), 3)
+
+    def test_card_terms_require_matching_payments_and_single_category_for_discounts(self):
+        card = f"c{self.card.pk}"
+        debit = self.book.cards.create(name="체크", kind="debit", bank=self.bank)
+        cafe = self.book.accounts.get(name="카페")
+        data = dict(kind="expense", date=DAY, amount=10000, left=[f"a{self.food.pk}", f"a{cafe.pk}"],
+                    left_amount=[5000, 5000], right=[card, f"c{debit.pk}"], right_amount=[4000, 6000])
+        for change in [{f"discount_{card}": 100}, {f"discount_c{debit.pk}": 100}, {f"months_c{debit.pk}": 2},
+                       {"months": 3}, {"months_c999": 2}, {f"months_{card}": 61},
+                       {f"months_{card}": 2, f"rate_{card}": "-1"},
+                       {f"months_{card}": 2, "amount": -10000},
+                       dict(left=f"a{cafe.pk}", left_amount=10000, **{f"discount_{card}": 4001})]:
+            for action in ("write", "templates_add"):
+                with self.subTest(change=change, action=action):
+                    response = self.client.post(self.url(action), dict(data, title="분할") | change)
+                    self.assertTrue(response.context["form"].errors)
+        self.assertFalse(self.book.templates.exists())
+        self.assertFalse(self.book.entries.exists())
+        data[f"months_{card}"] = 2
+        self.assertEqual(self.client.post(self.url("templates_add"), dict(data, title="분할")).status_code, 302)
+        item = self.book.templates.get()
+        payload = self.client.get(self.url("templates_edit", item.pk)).context["payload"]
+        self.assertEqual(payload["card_terms"], {card: dict(months=2, rate=None, discount=0)})
+        self.assertEqual(self.client.post(self.url("write"), data).status_code, 302)
+        entry = self.book.entries.get()
+        self.assertEqual([r[1] for r in services.charge_rows(entry, self.card.pk)], [2000, 2000])
+        self.assertEqual(entry.lines.filter(account__kind="expense").count(), 2)
+
     def test_removed_card_requires_confirmation_for_split_refund_and_transfer(self):
         other = self.credit_card("두 번째")
         voucher = self.book.accounts.create(kind="voucher", name="충전")

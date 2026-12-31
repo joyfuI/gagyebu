@@ -6,7 +6,7 @@
   {% csrf_token %}<input type="hidden" name="version" value="{{ version }}">
   <div class="panel">
     <h2>{{ card }} · {{ entry.date|iso_date }}</h2>
-    <p>{{ entry.memo|default:entry.get_kind_display|linebreaksbr }} · {{ entry.amount|won }}</p>
+    <p>{{ entry.memo|default:entry.get_kind_display|linebreaksbr }} · {{ principal|won }}</p>
     <p>청구월을 바꿔도 거래일은 유지됩니다. 정산한 회차는 납부나 입금 취소 후 변경하세요.</p>
     {% if forms|length > 1 %}<output id="balance" aria-live="polite"></output>{% endif %}
     {% if error %}<div class="alert error" role="alert">{{ error }}</div>{% endif %}

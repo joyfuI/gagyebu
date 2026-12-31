@@ -180,8 +180,11 @@ def spending_data(book, params):
         (services.iso_month(start), "net", selected), (services.iso_month(prev), "prior", prior),
     ], [{"전월 대비": signed_won(a - b), "증감률": percent(a - b, b)} for a, b in zip(selected, prior)])
     expenses = list(rows.filter(kind__in=("expense", "transfer")))
-    discounts = {t.purchase_id: t.amount for t in expenses if t.component == 0}
-    purchases = [(t, amount + discounts.get(t.pk, 0)) for t in expenses
+    discounts = defaultdict(int)
+    for t in expenses:
+        if t.component == 0:
+            discounts[t.purchase_id] += t.amount
+    purchases = [(t, amount + discounts[t.pk]) for t in expenses
                  if t.date >= start and t.kind == "expense" and not t.purchase_id and (amount := t.amount) > 0]
     purchases.sort(key=lambda pair: -pair[1])
     return dict(**context,
@@ -320,18 +323,17 @@ def installments(book, unpaid):
     ).distinct().prefetch_related(Prefetch("adjustments", queryset=entries(book), to_attr="charges"))
     for entry in purchases:
         # 일시불 할인도 1회차다. 완납 회차를 포함한 원거래에서 2회차 이상을 확인한다.
-        card = next((p.card for p in entry.lines.all() if p.installment > 1 and p.statement_id
-                     and p.card_id == p.statement.card_id and p.account_id == p.card.liability_id), None)
-        if not card:
-            continue
-        rounds = []
-        for line, principal, discount, fee in services.charge_rows(entry, card.pk, children=entry.charges):
-            bill = unpaid.get(line.statement_id)
-            if bill and bill.card_id == card.pk and line.account_id == card.liability_id:
-                rounds.append(dict(number=line.installment, bill=bill, principal=principal, discount=discount,
-                                   fee=fee, charge=principal - discount + fee))
-        if rounds:
-            yield entry, card, rounds, max(row["bill"].due for row in rounds)
+        cards = dict.fromkeys(p.card for p in entry.lines.all() if p.installment > 1 and p.statement_id
+                              and p.card_id == p.statement.card_id and p.account_id == p.card.liability_id)
+        for card in cards:
+            rounds = []
+            for line, principal, discount, fee in services.charge_rows(entry, card.pk, children=entry.charges):
+                bill = unpaid.get(line.statement_id)
+                if bill and bill.card_id == card.pk and line.account_id == card.liability_id:
+                    rounds.append(dict(number=line.installment, bill=bill, principal=principal, discount=discount,
+                                       fee=fee, charge=principal - discount + fee))
+            if rounds:
+                yield entry, card, rounds, max(row["bill"].due for row in rounds)
 
 
 @member_view

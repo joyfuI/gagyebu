@@ -357,6 +357,31 @@ class OAuthTests(LedgerFixtures, TransactionTestCase):
         return Entry(**(dict(kind="expense", date=str(DAY), amount=50000,
                              left=[{"key": f"a{self.food.pk}"}], right=[{"key": f"a{self.cash.pk}"}]) | changes))
 
+    def test_payment_terms_round_trip_and_partial_update(self):
+        ctx = self.context()
+        call = async_to_sync(mutate)
+        debit = self.book.cards.create(name="체크", kind="debit", bank=self.bank)
+        right = [dict(key=f"c{self.card.pk}", amount=40000, months=2, rate="9.5", discount=1000),
+                 dict(key=f"c{debit.pk}", amount=10000, discount=300)]
+        pk = call(ctx, "create", "split", None, values=self.entry(right=right))["transaction_id"]
+        call(ctx, "update", "memo", None, pk, 1, Changes(memo="메모 변경"))
+        detail = async_to_sync(query)(ctx, None, queries.transaction_detail, transaction_id=pk)
+        first, second = detail["payments"]
+        self.assertEqual((first["discount"], first["months"], str(first["rate"])), ("1000", 2, "9.5000"))
+        self.assertEqual(second["discount"], "300")
+        self.assertEqual({t["card_id"] for t in detail["adjustments"]}, {self.card.pk, debit.pk})
+        cafe = self.book.accounts.get(name="카페")
+        left = [dict(key=f"a{account.pk}", amount=25000) for account in (self.food, cafe)]
+        for invalid in (Changes(left=left), Changes(months=3), Changes(right=right, discount=1),
+                        Changes(right=[right[0], right[1] | {"months": 2}])):
+            with self.assertRaises(ToolError):
+                call(ctx, "update", "invalid", None, pk, 2, invalid)
+        cleared = [dict(key=p["key"], amount=p["amount"], discount=0) for p in reversed(right)]
+        call(ctx, "update", "categories", None, pk, 2, Changes(left=left, right=cleared))
+        entry = self.book.entries.get(pk=pk)
+        self.assertFalse(entry.adjustments.filter(component=0).exists())
+        self.assertEqual(len(services.charge_rows(entry, self.card.pk)), 2)
+
     def test_book_scope_and_retries(self):
         ctx = self.context()
         call = async_to_sync(mutate)

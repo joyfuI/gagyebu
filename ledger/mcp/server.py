@@ -156,7 +156,7 @@ async def search_transactions(
 
 @tool(read)
 async def get_transaction(ctx: Context, transaction_id: Id, book_id: Id | None = None) -> dict[str, object]:
-    """거래 버전, 분개(차변 양수), 할인·수수료, 허용된 수정과 삭제 범위를 조회합니다."""
+    """거래 버전, 분개(차변 양수), 지출 결제수단별 조건(payments), 할인·수수료, 허용된 수정과 삭제 범위를 조회합니다."""
     return await query(ctx, book_id, queries.transaction_detail, transaction_id=transaction_id)
 
 
@@ -229,8 +229,9 @@ async def create_transaction(ctx: Context, request_id: RequestId, entry: Entry,
                              book_id: Id | None = None) -> dict[str, object]:
     """거래 한 건을 즉시 등록합니다. 새 요청마다 고유 request_id를 쓰고 재시도에만 재사용하세요.
     list_options의 key로 left와 right를 지정하세요. 지출은 분류와 결제수단, 수입은 입금 계정과 분류,
-    이체는 입금과 출금 순입니다. 환불은 음수 지출, 분할 금액은 양수입니다. 할부 months와 연 수수료율
-    rate(퍼센트 문자열), 카드 할인 discount 또는 이체 추가 금액 extra와 extra_category를 지정할 수 있습니다.
+    이체는 입금과 출금 순입니다. 환불은 음수 지출, 분할 금액은 양수입니다. 양수 지출의 right 각 신용카드에
+    할부 months와 연 수수료율 rate(퍼센트 문자열)를, left가 하나일 때만 신용·체크카드별 할인 discount를
+    지정하세요. 이체 추가 금액은 extra와 extra_category로 지정합니다.
     """
     return await mutate(ctx, "create", request_id, book_id, values=entry)
 
@@ -239,6 +240,8 @@ async def create_transaction(ctx: Context, request_id: RequestId, entry: Entry,
 async def update_transaction(ctx: Context, request_id: RequestId, transaction_id: Id, version: Id,
                              changes: Changes, book_id: Id | None = None) -> dict[str, object] | InputRequiredResult:
     """get_transaction의 ID와 version으로 변경한 항목만 즉시 저장합니다. 청구 일정 변경은 확인이 필요할 수 있습니다.
+    right를 바꾸면 결제수단 전체를 보내세요. 같은 카드에서 생략한 조건은 유지합니다. 지출 분류가 하나일 때만
+    카드별 discount를 적용할 수 있고 신용카드별 months와 rate는 분류 수와 무관합니다. 할인 해제는 0, 일시불은 1개월입니다.
     완납 거래는 memo와 settled_categories(지출 분개 ID 문자열을 분류 key로 매핑)만 가능합니다. 재시도는 동일 request_id를 사용하세요.
     """
     return await mutate(ctx, "update", request_id, book_id, transaction_id, version, changes)

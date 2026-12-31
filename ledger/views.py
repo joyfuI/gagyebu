@@ -99,7 +99,8 @@ def entries(book):
         & (Q(statement=None) | Q(statement__card__book=book))
     )
     lines = Posting.objects.select_related("account__parent", "card", "statement").order_by("id")
-    rows = book.entries.filter(Q(purchase=None) | Q(purchase__book=book), ~Exists(foreign))
+    rows = book.entries.filter(Q(purchase=None) | Q(purchase__book=book),
+                               Q(adjustment_card=None) | Q(adjustment_card__book=book), ~Exists(foreign))
     return rows.select_related("author", "editor").prefetch_related(
         Prefetch("lines", queryset=lines))
 
@@ -169,23 +170,37 @@ def entry_fields(form, options):
     form.fields["extra_category"].initial = next(
         (key for key, name in expenses.get("금융", []) if name == "수수료"), "")
     form.category_paths = {key: str(item) for key, item in ordered if item.kind in CATEGORIES and item.parent_id}
-    return {"choices": choices, "types": services.SIDES, "labels": SIDE_LABELS, "groups": {**ACCOUNT_KINDS, "card": "카드"}}
+    form.card_names = {key: item.name for key, item in ordered if key.startswith("c")}
+    return {"choices": choices, "types": services.SIDES, "labels": SIDE_LABELS,
+            "groups": {**ACCOUNT_KINDS, "card": "카드"}, "card_terms": form.card_values()}
+
+
+def payment_parts(entry):
+    groups = {}
+    for line in entry.sides[1]:
+        groups.setdefault(line.key, []).append(line)
+    return [(parts[0], sum(abs(p.amount) for p in parts), len(parts)) for parts in groups.values()]
 
 
 def entry_initial(original, editing=True):
     initial = dict(date=original.date if editing else timezone.localdate(), memo=original.memo,
                    amount=original.amount, kind=original.kind)
-    linked = False
-    rows = [[(p.key, abs(p.amount)) for p in side] for side in original.sides]
+    payments = payment_parts(original)
+    rows = [[(p.key, abs(p.amount)) for p in original.sides[0]], [(p.key, value) for p, value, _ in payments]]
     if original.extra:
         initial.update(extra=original.extra.amount, extra_category=original.extra.key)
         rows[1][0] = (rows[1][0][0], original.amount)
-    if any(p.installment for p in original.lines.all()):
-        linked = True
-        child = original.adjustments.filter(book_id=original.book_id, component=0).first()
-        initial.update(months=len(rows[1]), rate=original.annual_rate, discount=-child.amount if child else None)
-        rows[1] = [(rows[1][0][0], original.amount)]
-    return initial, rows, linked
+    terms = {}
+    if any(p.installment for p, _, _ in payments):
+        discounts = dict(original.adjustments.filter(
+            book_id=original.book_id, component=0, lines__account__kind="expense",
+            lines__account__book_id=original.book_id,
+        ).values_list("adjustment_card_id", "lines__amount"))
+        for p, _, months in payments:
+            if p.installment:
+                terms[p.key] = dict(months=months, rate=p.annual_rate, discount=-discounts.get(p.card_id, 0))
+    initial["card_terms"] = terms
+    return initial, rows, bool(terms)
 
 
 @member_view
@@ -214,13 +229,14 @@ def write(request, pk=None, copy=False):
                 return redirect(detail_url)
         discount = original.adjustments.filter(
             book=request.book, component=0, lines__account__kind="expense",
-        ).values_list("lines__amount", flat=True).first()
+            lines__account__book=request.book,
+        ).aggregate(total=Sum("lines__amount"))["total"]
         return page(request, "settled_edit", "거래 수정", "write", form=form, entry=original,
-                    version=version, discount=discount, cancel_url=detail_url)
+                    version=version, discount=discount, payments=payment_parts(original), cancel_url=detail_url)
     options = services.choices_for(request.book, original if editing else None)
     initial = {}
     linked = False
-    preview = []
+    preview = {}
     change = None
     rows = [[("", "")], [("", "")]]
     version = original.version if editing else ""
@@ -256,7 +272,7 @@ def write(request, pk=None, copy=False):
                 form.add_error(None, error)
 
     day = form.cleaned_data.get("date") if form.is_bound else form["date"].value()
-    groups = change.after.items() if change else [(None, preview)]
+    groups = (change.after if change else preview).items()
     preview_groups = [(card, [(m, a, d, f, a - d + f) for m, a, d, f in rows]) for card, rows in groups]
     return page(request, "write", "거래 수정" if editing else "거래 복사" if copy else "거래 작성",
                 "write", form=form, version=version, original=original, cancel_url=detail_url,
@@ -332,7 +348,9 @@ def templates(request):
 
 
 def template_values(item, options, day=None):
-    values = {name: getattr(item, name) for name in TemplateForm.base_fields if name != "extra_category"}
+    values = {name: getattr(item, name) for name in TemplateForm.base_fields
+              if name != "extra_category" and name not in TemplateForm.card_fields}
+    values["card_terms"] = {}
     rows = [[], []]
     if day:
         values["parts"] = [[], []]
@@ -349,6 +367,8 @@ def template_values(item, options, day=None):
             key = ""
         amount = line.amount if line.amount is not None else abs(item.amount) if item.amount else ""
         rows[line.side].append((key, amount))
+        if key and line.card_id and (line.discount or line.months or line.rate):
+            values["card_terms"][key] = dict(months=line.months, rate=line.rate, discount=line.discount)
         if day:
             values["parts"][line.side].append(template_part(target, reselect=not key))
     if item.extra:
@@ -553,7 +573,8 @@ def detail(request, pk):
     entry = get_object_or_404(entries(request.book), pk=pk)
     lines = sorted(entry.lines.all(), key=lambda p: (p.amount < 0, p.pk))
     return page(request, "detail", "거래 상세", "history", entry=entry, lines=lines,
-                adjustments=services.adjustments(entry), back_url=entry_back_url(request, entry))
+                adjustments=services.adjustments(entry).select_related("adjustment_card"),
+                back_url=entry_back_url(request, entry))
 
 
 @member_view
@@ -691,7 +712,8 @@ def edit_schedule(request, pk, card_id):
                 origin.refresh_from_db(fields=["statement"])
             return redirect(back_url())
     return page(request, "schedule", "청구 내역 변경", "statements", entry=entry, card=card,
-                forms=forms, error=error, version=request.POST.get("version", entry.version), cancel_url=back_url())
+                principal=sum(r[1] for r in rows), forms=forms, error=error,
+                version=request.POST.get("version", entry.version), cancel_url=back_url())
 
 
 def managed(book, section):

@@ -234,7 +234,7 @@ class TemplatesTests(LedgerTestCase):
         self.assertEqual(response.status_code, 200)
         self.assertIn("months", response.context["form"].errors)
         item.refresh_from_db()
-        self.assertEqual(item.months, 60)
+        self.assertEqual(item.lines.get(card=self.card).months, 60)
 
     def test_template_validation_and_partial_load(self):
         add = self.url("templates_add")
@@ -257,12 +257,13 @@ class TemplatesTests(LedgerTestCase):
             return self.client.get(self.url("template_choices"), {"date": day}).json()["current"][0]
 
         self.assertEqual(load(DAY)["rows"][1], [[data["right"], 12000]])
+        self.assertEqual(load(DAY)["card_terms"][data["right"]], dict(months=3, rate="2.2500", discount=1000))
         expired = load(DAY + timedelta(days=1))
         self.assertEqual(expired["rows"][1], [["", 12000]])
         self.assertEqual(expired["parts"][1][0]["label"], "신용 (다시 선택)")
         self.assertContains(self.client.get(self.url("templates")), ">신용</div>")
         self.assertTrue(expired["warning"])
-        self.assertEqual((expired["months"], expired["rate"], expired["discount"]), (3, "2.2500", 1000))
+        self.assertEqual(expired["card_terms"], {})
         self.assertFalse(self.card.statements.exists())
         self.card.delete()
         self.assertEqual(load(DAY)["rows"][1], [["", 12000]])

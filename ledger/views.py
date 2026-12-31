@@ -551,8 +551,9 @@ def entry_back_url(request, entry):
 @require_safe
 def detail(request, pk):
     entry = get_object_or_404(entries(request.book), pk=pk)
-    return page(request, "detail", "거래 상세", "history", entry=entry, adjustments=services.adjustments(entry),
-                back_url=entry_back_url(request, entry))
+    lines = sorted(entry.lines.all(), key=lambda p: (p.amount < 0, p.pk))
+    return page(request, "detail", "거래 상세", "history", entry=entry, lines=lines,
+                adjustments=services.adjustments(entry), back_url=entry_back_url(request, entry))
 
 
 @member_view

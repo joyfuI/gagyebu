@@ -142,6 +142,9 @@ class TransactionsTests(LedgerTestCase):
         self.assertEqual((entry.kind, entry.amount), ("expense", -10000))
         self.assertEqual(entry.lines.get(account=self.cash).amount, 8000)
         self.assertEqual(entry.lines.get(account=self.bank).amount, 2000)
+        detail = self.client.get(self.url("detail", entry.pk))
+        positions = [detail.text.index(f"<strong>{amount:,}원</strong>") for amount in (8000, 2000, 6000, 4000)]
+        self.assertEqual(positions, sorted(positions))
         history = self.client.get(self.url("history"), dict(month=DAY, category=self.food.pk, minimum="-10,000",
                                                             maximum="-10,000", account=self.bank.pk))
         self.assertEqual(history.context["expense"], -10000)
